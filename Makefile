@@ -18,6 +18,11 @@ build/film: tools/film.c | build
 build/count: tools/count.c tools/film.c | build
 	$(CC) -o $@ $< -lm
 
+# the player's code on the PC, with the model of the 3D engine
+PLAY = src/shapes.c src/lines.c src/engine.c tools/honig/model.c
+build/play: tools/play.c $(PLAY) $(wildcard src/*.h tools/honig/*.h) | build
+	gcc -g -O2 -DHOST -fno-math-errno -Wall -Wextra -Wno-parentheses -o $@ tools/play.c $(PLAY) -lm
+
 build:
 	mkdir -p $@
 

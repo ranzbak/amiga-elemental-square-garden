@@ -1,0 +1,142 @@
+/* Which shapes are there at a time, and where */
+#include "shapes.h"
+
+#define SCALE (W / 1280.f)
+#define STILL .75f                      /* pixels: less than this while the shutter is open is no movement */
+#define STRAIGHT .5f                    /* and a bend that is less than this off the straight way is none */
+
+Shown shown[MOSTSHOWN];
+const u8 *film;
+int film_pictures;
+static const u8 *uses, *shapes, *starts;
+static int nuses, next, nactive, was;
+/* the uses of this picture in drawing order, and the node of the track that each is at */
+static struct { u16 use; const u8 *node; } active[MOSTSHOWN];
+
+int shapes_open(const void *dat, u32 size)
+{
+	film = dat;
+	if (size < 48 || u4(film) != 0x45534753 || u2(film + 4) != 1 || u4(film + 44) != size) return 0;
+	film_pictures = u4(film + 12); shapes = film + u4(film + 20); nuses = u4(film + 24); uses = film + u4(film + 28); starts = film + u4(film + 32);
+	was = -1; next = nactive = 0;
+	return 1;
+}
+
+static void go_to(int picture)
+{
+	int i, n;
+	if (picture < was) next = nactive = 0;
+	was = picture;
+	for (i = n = 0; i < nactive; i++) {
+		const u8 *const u = uses + 20 * active[i].use;
+		if ((int)(u2(u + 8) + u2(u + 10)) > picture) active[n++] = active[i];
+	}
+	for (; next < nuses; next++) {
+		const int use = u2(starts + 2 * next); const u8 *const u = uses + 20 * use;
+		if ((int)u2(u + 8) > picture) break;
+		if ((int)(u2(u + 8) + u2(u + 10)) <= picture || n == MOSTSHOWN) continue;
+		for (i = n++; i && active[i - 1].use > use; i--) active[i] = active[i - 1];
+		active[i].use = use; active[i].node = film + u4(u + 12);
+	}
+	nactive = n;
+}
+
+INLINE float distance(float a, float b) { return __builtin_fabsf(a - b); }
+/* the furthest that a corner is from the other's */
+static float far_(const Place *p, const Place *q)
+{
+	const float x = p->x - q->x, y = p->y - q->y, a = p->a - q->a, b = p->b - q->b, c = p->c - q->c, d = p->d - q->d;
+	float m = __builtin_fabsf(x), t;
+#define MORE(e) if ((t = __builtin_fabsf(e)) > m) m = t
+	MORE(y); MORE(x + a); MORE(y + b); MORE(x + c); MORE(y + d); MORE(x + a + c); MORE(y + b + d);
+	return m;
+}
+/* How an upright square stands: 1 on its side, 2 and 4 seen from behind; -1: it does not stand upright. The same at all places, then it is a plain box on its way */
+static int stands(const Place *p)
+{
+	if (distance(p->b, 0) + distance(p->c, 0) < .1f) return (p->a < 0) * 2 + (p->d < 0) * 4;
+	if (distance(p->a, 0) + distance(p->d, 0) < .1f) return 1 + (p->c < 0) * 2 + (p->b < 0) * 4;
+	return -1;
+}
+static int stand_up(Place *p, int n)
+{
+	const int how = stands(p);
+	int i;
+	if (how < 0) return 0;
+	for (i = 1; i < n; i++) if (stands(p + i) != how) return 0;
+	for (; n--; p++) {
+		if (how & 1) { p->a = p->c; p->d = p->b; }
+		if (how & 2) { p->x += p->a; p->a = -p->a; }
+		if (how & 4) { p->y += p->d; p->d = -p->d; }
+		p->b = p->c = 0;
+	}
+	return 1;
+}
+
+static int show(Shown *s, const u8 *use, const u8 *node, float time)
+{
+	const int flags = u2(use + 2), places = flags & BENT ? 3 : flags & BLUR ? 2 : 1, values = flags & TURNS ? 6 : 4, all = places * values + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0);
+	const u8 *const after = node + 4 + 4 * all;
+	const float f = u2(node + 2) ? (time - u2(node)) / u2(node + 2) : 0;
+	float v[20], *p = v;
+	int i, j;
+	s->number = u2(use); s->shape = shapes + 8 * s->number; s->flags = flags; s->colour = u4(use + 4);
+	node += 4;
+	if (f > 0) for (i = 0; i < all; i++) { const int a = u4(node + 4 * i), b = u4(after + 4 + 4 * i); v[i] = a + (float)(b - a) * f; }
+	else for (i = 0; i < all; i++) v[i] = (int)u4(node + 4 * i);
+	s->upright = !u2(s->shape + 4) || flags & BITMAP;
+	for (i = 0; i < places; i++) {
+		Place *const q = s->at + i;
+		for (j = 0; j < values; j++) ((float *)q)[j] = p[j] * (SCALE / 65536);
+		p += values;
+		if (values == 4) q->b = q->c = 0;
+	}
+	s->bend = flags & BENT ? *p++ * (1 / 65536.f) : 1; s->fade = flags & FADES ? *p * (1 / 65536.f) : 1;
+	s->places = places;
+	if (places == 3) {
+		const Place *const a = s->at, *const c = a + 2; const float g = s->bend, h = 1 - g;
+		Place m; m.x = a->x * h + c->x * g; m.y = a->y * h + c->y * g; m.a = a->a * h + c->a * g; m.b = a->b * h + c->b * g; m.c = a->c * h + c->c * g; m.d = a->d * h + c->d * g;
+		if (far_(&m, a + 1) < STRAIGHT) { s->at[1] = s->at[2]; s->places = 2; s->bend = 1; }
+	}
+	if (s->places == 2 && far_(s->at, s->at + 1) < STILL) {         /* in the middle of its way */
+		for (j = 0; j < 6; j++) ((float *)s->at)[j] = (((float *)s->at)[j] + ((float *)(s->at + 1))[j]) * .5f;
+		s->places = 1;
+	}
+	if (s->upright && !(flags & UPRIGHT)) s->upright = stand_up(s->at, s->places);
+	s->x0 = s->y0 = 1e9f; s->x1 = s->y1 = -1e9f;
+	for (i = 0; i < s->places; i++) {
+		const Place *const q = s->at + i;
+		const float x0 = q->x + (q->a < 0 ? q->a : 0) + (q->c < 0 ? q->c : 0), x1 = q->x + (q->a > 0 ? q->a : 0) + (q->c > 0 ? q->c : 0);
+		const float y0 = q->y + (q->b < 0 ? q->b : 0) + (q->d < 0 ? q->d : 0), y1 = q->y + (q->b > 0 ? q->b : 0) + (q->d > 0 ? q->d : 0);
+		if (x0 < s->x0) s->x0 = x0;
+		if (x1 > s->x1) s->x1 = x1;
+		if (y0 < s->y0) s->y0 = y0;
+		if (y1 > s->y1) s->y1 = y1;
+	}
+	return s->x1 > 0 && s->x0 < W && s->y1 > 0 && s->y0 < H && s->x1 - s->x0 > .01f && s->y1 - s->y0 > .01f && s->fade > .002f;
+}
+/* nothing under it can be seen */
+static int hides_all(const Shown *s)
+{
+	int i;
+	if (!s->upright || s->fade < .998f || s->flags & ADDS) return 0;
+	for (i = 0; i < s->places; i++) if (s->at[i].x > .01f || s->at[i].y > .01f || s->at[i].x + s->at[i].a < W - .01f || s->at[i].y + s->at[i].d < H - .01f) return 0;
+	return 1;
+}
+
+int shapes_at(float time)
+{
+	const int picture = time < 0 ? 0 : time < film_pictures ? (int)time : film_pictures - 1;
+	int i, n = 0;
+	if (picture != was) go_to(picture);
+	for (i = 0; i < nactive; i++) {
+		const u8 *const use = uses + 20 * active[i].use, *node = active[i].node;
+		const int flags = u2(use + 2), size = 4 + 4 * ((flags & BENT ? 3 : flags & BLUR ? 2 : 1) * (flags & TURNS ? 6 : 4) + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0));
+		while (u2(node + 2) && (int)(u2(node) + u2(node + 2)) <= picture) node += size;
+		active[i].node = node;
+		if (!show(shown + n, use, node, time)) continue;
+		if (n && hides_all(shown + n)) { shown[0] = shown[n]; n = 0; }
+		n++;
+	}
+	return n;
+}

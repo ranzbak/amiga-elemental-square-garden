@@ -1,0 +1,32 @@
+/* play squares.dat first count step > raw RGB pictures of 640x360: the player's own code, with the model of the engine. step: pictures between two of them.
+   play squares.dat first count step costs : instead what each asks of the engine: picture, clocks, spans, pixels, shapes */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "../src/engine.h"
+
+static u32 used = 1 << 20;                      /* the screen comes first */
+static void *big(u32 bytes) { u8 *const p = seen_mem + used; used += bytes + 63 & ~63u; return used > SEEN_BYTES ? NULL : p; }
+
+int main(int n, char **v)
+{
+	static u8 out[W * H * 3];
+	FILE *const f = n > 4 ? fopen(v[1], "rb") : NULL;
+	long size; u8 *dat; int i, p;
+	if (!f) return fprintf(stderr, "play squares.dat first count step [costs]\n"), 1;
+	fseek(f, 0, SEEK_END); size = ftell(f); rewind(f); dat = malloc(size); if (fread(dat, 1, size, f) != (size_t)size) return 1;
+	seen_mem = calloc(1, SEEN_BYTES);
+	if (!shapes_open(dat, size) || !engine_open(malloc(ENGINE_LISTS), big)) return fprintf(stderr, "not the file, or no room\n"), 1;
+	for (p = 0; p < atoi(v[3]); p++) {
+		const float time = atof(v[2]) + p * atof(v[4]);
+		engine_picture(time, SEEN_AT, 2 * W);
+		engine_run();
+		if (n > 5) { printf("%g %.0f %d %d %d\n", time, engine_clocks, engine_spans, engine_pixels, shapes_at(time)); continue; }
+		for (i = 0; i < W * H; i++) {
+			const int c = seen_mem[2 * i] << 8 | seen_mem[2 * i + 1], r = c >> 11, g = c >> 5 & 63, b = c & 31;
+			out[3 * i] = r << 3 | r >> 2; out[3 * i + 1] = g << 2 | g >> 4; out[3 * i + 2] = b << 3 | b >> 2;
+		}
+		fwrite(out, sizeof out, 1, stdout);
+	}
+	return 0;
+}

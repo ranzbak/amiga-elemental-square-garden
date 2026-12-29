@@ -1,0 +1,35 @@
+/* The film's shapes at a time, from squares.dat (docs/data.md). Both ways to draw share this: the 3D engine and the CPU */
+#pragma once
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef short s16;
+#define INLINE static inline __attribute__((always_inline))
+
+enum { W = 640, H = 360, MOSTSHOWN = 1024 };
+enum { UPRIGHT = 1, OPAQUE = 2, BLUR = 4, FADES = 8, TURNS = 16, ADDS = 32, BITMAP = 64, BENT = 128 };
+
+/* the file is big endian */
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+INLINE u32 u4(const u8 *p) { return *(const u32 *)p; }
+INLINE u32 u2(const u8 *p) { return *(const u16 *)p; }
+#else
+INLINE u32 u2(const u8 *p) { return p[0] << 8 | p[1]; }
+INLINE u32 u4(const u8 *p) { return u2(p) << 16 | u2(p + 2); }
+#endif
+
+/* Where a shape is: its point (u, v) of 0..1 is at x + a * u + c * v, y + b * u + d * v, in pixels of the picture */
+typedef struct { float x, y, a, d, b, c; } Place;
+typedef struct {
+	const u8 *shape;                /* in the file: its offset, contours, points */
+	int number, flags;              /* of the shape; the use's */
+	u32 colour;
+	int upright;                    /* a square or a bitmap that stands upright at all its places, a and d not negative */
+	int places;                     /* where it is when the shutter opens, bends and closes: 1 if it does not move */
+	float bend, fade;               /* with 3 places: the part of the time before the second one; opacity */
+	Place at[3];
+	float x0, x1, y0, y1;           /* the box around all of them */
+} Shown;
+extern Shown shown[MOSTSHOWN];          /* what can be seen, back to front */
+
+extern const u8 *film;                  /* squares.dat */
+extern int film_pictures;
+int shapes_open(const void *dat, u32 size);     /* 0: this is not the file */
+int shapes_at(float time);              /* fills shown[] for this time, in 1/60 s, and gives how many there are */
