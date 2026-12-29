@@ -36,7 +36,7 @@ struct Device *TimerBase;
 struct UtilityBase *UtilityBase;                /* for Stricmp() */
 static struct Library *P96Base;
 
-__attribute__((used)) static const char ver[] = "$VER: Garden 0.1 (30.12.2026)";
+__attribute__((used)) static const char ver[] = "$VER: Garden 0.2 (30.12.2026)";
 enum { FILM_SECONDS = 79 };
 
 void *memset(void *d, int v, unsigned long n) { u8 *p = d; while (n--) { *p++ = v; __asm__ volatile(""); } return d; }
@@ -492,7 +492,7 @@ static void say_part(const char *name, const struct Part *p)
 }
 
 /* not inlined: it saves FPU registers before its first line, so go() looks for the FPU */
-static __attribute__((noinline)) const char *run(int stats, long start, long secs, int paula)
+static __attribute__((noinline)) const char *run(int stats, long start, long secs, int paula, int strobe)
 {
 	struct TagItem mt[] = { { TAG_P96(3), W }, { TAG_P96(4), HIGH }, { TAG_P96(5), 16 }, { TAG_P96(1), 1UL << R5G6B5 }, { TAG_DONE, 0 } };    /* width, height, depth, formats */
 	struct TagItem play[] = { { AHI(80), TRUE }, { TAG_DONE, 0 } };
@@ -513,6 +513,7 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 	if (!paula) ahi_open();
 	say("Loading the shapes ...\n");
 	if ((err = film_load())) return err;
+	if (!strobe) shapes_calm();
 	say("Loading the sound ...\n");
 	if ((err = sound_load())) return err;
 	say("Making the textures ...\n");
@@ -631,7 +632,7 @@ int go(void)
 	struct Process *pr;
 	struct Message *wb = 0;
 	struct RDArgs *ra = 0;
-	LONG arg[4] = { 0 };
+	LONG arg[5] = { 0 };
 	const char *err = 0;
 	int rc = 20;
 
@@ -642,16 +643,17 @@ int go(void)
 	GfxBase = (struct GfxBase *)OpenLibrary((STRPTR)"graphics.library", 39);
 	if (DOSBase && IntuitionBase && GfxBase) {
 		UtilityBase = (struct UtilityBase *)DOSBase->dl_UtilityBase;
-		if (!wb && !(ra = ReadArgs((STRPTR)"STATS/S,FROM/N,TIME/N,PAULA/S", arg, NULL))) PrintFault(IoErr(), (STRPTR)"Garden");
+		if (!wb && !(ra = ReadArgs((STRPTR)"STATS/S,FROM/N,TIME/N,PAULA/S,STROBE/S", arg, NULL))) PrintFault(IoErr(), (STRPTR)"Garden");
 		else {
 			const BYTE pri = pr->pr_Task.tc_Node.ln_Pri;
 			const long start = arg[1] ? *(LONG *)arg[1] : 0, secs = arg[2] ? *(LONG *)arg[2] : 0;
 			const BPTR con = wb ? Open((STRPTR)"CON:0/20/640/90/Garden", MODE_NEWFILE) : 0, old = con ? SelectOutput(con) : 0;
 			say("Elemental Square Garden, a film by 1/2-bit Cheese (2008)\n"
 				"graphics: maxon, music: D Fast; not for commercial use\n"
-				"Amiga port by Kloot (2026), made without the original authors and not endorsed by them\n");
+				"Amiga port by Kloot (2026), made without the original authors and not endorsed by them\n"
+				"Warning: the film has flashing pictures\n");
 			err = start < 0 || start >= FILM_SECONDS || secs < 0 ? "FROM and TIME are seconds, and the film has 79." :
-			      !(SysBase->AttnFlags & AFF_FPU40) ? "This demo needs a 68080: a processor with an FPU." : run(arg[0] && !wb, start, secs, arg[3]);
+			      !(SysBase->AttnFlags & AFF_FPU40) ? "This demo needs a 68080: a processor with an FPU." : run(arg[0] && !wb, start, secs, arg[3], arg[4]);
 			cleanup();
 			if (con) { SelectOutput(old); Close(con); }
 			SetTaskPri((struct Task *)pr, pri);

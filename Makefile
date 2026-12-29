@@ -72,9 +72,10 @@ build/garden.zip: build/Garden build/squares.dat build/garden.snd build/Garden.i
 	cd build/dist && nice -n 19 zip -qrX ../garden.zip Garden Garden.info
 build/machine_test: tests/machine_test.c src/machine.h src/adpcm.h | build
 	gcc -g -O1 -fsanitize=address,undefined -fno-sanitize-recover -Wall -Wextra $< -lm -o $@
-test: build/machine_test build/garden.snd build/garden.pcm build/Garden build/play_san build/squares.dat
+test: build/machine_test build/garden.snd build/garden.pcm build/Garden build/play build/play_san build/squares.dat
 	build/machine_test build/garden.snd build/garden.pcm
 	nice -n 19 build/play_san build/squares.dat 0 119 39.7 costs > /dev/null
+	$(PYTHON) tests/test_calm.py build/play build/squares.dat
 
 build:
 	mkdir -p $@

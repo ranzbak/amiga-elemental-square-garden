@@ -45,6 +45,9 @@ On an OpenAARS with a 68080 and its 3D engine, Picasso96 with a 640x480 mode of 
 | `STATS` | at the end: pictures a second for each part of the film, the slowest picture and its second, and where the time went |
 | `FROM seconds`, `TIME seconds` | where to begin, and for how long |
 | `PAULA` | sound from Paula, also if there is AHI |
+| `STROBE` | the original's strobe behind the big black square, 50 to 57 s: 15 flashes a second. Without it the background stays steady there |
+
+**Warning: the film has flashing pictures, and most of all with `STROBE`. They can cause seizures in people with photosensitive epilepsy.**
 
 F1 shows or hides the pictures a second; Esc, F10, Ctrl-C or a mouse button end the film.
 
