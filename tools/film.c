@@ -1,0 +1,167 @@
+/* film squares.dat first count width > raw RGB pictures. Draws the film from squares.dat alone; the format is in docs/data.md. */
+#include <math.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { UPRIGHT = 1, OPAQUE = 2, BLUR = 4, FADES = 8, TURNS = 16, ADDS = 32, BITMAP = 64 };
+
+static uint8_t *d;
+static int W, H;
+static float *acc, *pic;
+static int top, bottom;         /* rows with something in acc */
+
+static uint32_t u2(uint32_t o) { return d[o] << 8 | d[o+1]; }
+static uint32_t u4(uint32_t o) { return u2(o) << 16 | u2(o+2); }
+static double fx(uint32_t o) { return (int32_t)u4(o) / 65536.0; }
+
+typedef struct { double a, b, c, d, x, y; } Place;
+
+static uint32_t get(uint32_t o, int turns, Place *m)
+{
+    m->x = fx(o); m->y = fx(o+4); m->a = fx(o+8); m->d = fx(o+12);
+    m->b = turns ? fx(o+16) : 0; m->c = turns ? fx(o+20) : 0;
+    return o + (turns ? 24 : 16);
+}
+
+static double mix(double a, double b, double f) { return a + (b-a)*f; }
+
+static Place between(Place p, Place q, double f)
+{
+    return (Place){ mix(p.a,q.a,f), mix(p.b,q.b,f), mix(p.c,q.c,f), mix(p.d,q.d,f), mix(p.x,q.x,f), mix(p.y,q.y,f) };
+}
+
+/* A use's place at shutter open and close, and its opacity, in one picture */
+static double track(uint32_t o, int flags, int first, int picture, Place *open, Place *shut)
+{
+    int size = 4 + (flags & TURNS ? 24 : 16) * (flags & BLUR ? 2 : 1) + (flags & FADES ? 4 : 0);
+    while (u2(o+2) && (int)(u2(o) + u2(o+2)) <= picture) o += size;
+    double f = u2(o+2) ? (picture - (int)u2(o)) / (double)u2(o+2) : 0;
+    (void)first;
+    Place p[2][2]; double fade[2] = { 1, 1 };
+    for (int i = 0; i < 2; i++) {
+        uint32_t q = o + (f > 0 ? i : 0) * size + 4;
+        q = get(q, flags & TURNS, &p[i][0]);
+        if (flags & BLUR) q = get(q, flags & TURNS, &p[i][1]);
+        else p[i][1] = p[i][0];
+        if (flags & FADES) fade[i] = fx(q);
+    }
+    *open = between(p[0][0], p[1][0], f);
+    *shut = between(p[0][1], p[1][1], f);
+    return mix(fade[0], fade[1], f);
+}
+
+/* Adds the area right of an edge to acc, w for each row of height 1; the sum along a row is then the cover */
+static void edge(double x0, double y0, double x1, double y1, double w)
+{
+    if (y0 == y1) return;
+    if (y0 > y1) { double t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; w = -w; }
+    double dx = (x1-x0) / (y1-y0);
+    if (y0 < 0) { x0 -= y0*dx; y0 = 0; }
+    if (y1 > H) y1 = H;
+    if (y0 < top) top = y0;
+    if (y1 > bottom) bottom = ceil(y1);
+    for (int y = (int)y0; y < H && y < y1; y++) {
+        double ya = y > y0 ? y : y0, yb = y+1 < y1 ? y+1 : y1;
+        double xa = x0 + (ya-y0)*dx, xb = x0 + (yb-y0)*dx, h = (yb-ya)*w;
+        float *r = acc + y*(W+2);
+        if (xa > xb) { double t = xa; xa = xb; xb = t; }
+        if (xa < 0) {           /* left of the screen: it all counts */
+            double part = xb <= 0 ? 1 : -xa/(xb-xa);
+            r[0] += h*part; h -= h*part; xa = 0;
+            if (xb <= 0) continue;
+        }
+        if (xa >= W) continue;
+        if (xb > W) { h *= (W-xa)/(xb-xa); xb = W; }
+        int i = (int)xa, j = (int)ceil(xb);
+        if (j <= i+1) {
+            double m = (xa+xb)/2 - i;
+            r[i] += h*(1-m); r[i+1] += h*m;
+        } else {
+            double s = 1/(xb-xa), before = 0;
+            for (int k = i; k < j; k++) {       /* area to the right of the edge, pixel by pixel */
+                double l = k > xa ? k : xa, u = k+1 < xb ? k+1 : xb, p = (u-l)*s;
+                double all = before + p*((k+1) - (l+u)/2) ;
+                double prev = before; before += p;
+                /* cover of pixel k is `all`; acc holds differences */
+                r[k] += h*(all - prev); r[k+1] += h*(before - all);
+            }
+        }
+    }
+}
+
+static void shape(uint32_t s, Place m, double w)
+{
+    double k = W / (double)u2(8);
+    m.a *= k; m.b *= k; m.c *= k; m.d *= k; m.x *= k; m.y *= k;
+    if (m.a*m.d - m.b*m.c < 0) w = -w;
+    int contours = u2(s+4);
+    uint32_t n = u4(s), p = n + 2*(contours + (contours & 1));
+    if (!contours) {
+        double x[4] = { m.x, m.x+m.a, m.x+m.a+m.c, m.x+m.c }, y[4] = { m.y, m.y+m.b, m.y+m.b+m.d, m.y+m.d };
+        for (int i = 0; i < 4; i++) edge(x[i], y[i], x[(i+1)&3], y[(i+1)&3], -w);
+        return;
+    }
+    for (int c = 0; c < contours; c++) {
+        int count = u2(n + 2*c);
+        double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        for (int i = 0; i <= count; i++) {
+            uint32_t q = p + 4*(i % count);
+            double u = (int16_t)u2(q)/16384.0, v = (int16_t)u2(q+2)/16384.0;
+            x1 = m.x + m.a*u + m.c*v; y1 = m.y + m.b*u + m.d*v;
+            if (i) edge(x0, y0, x1, y1, -w);
+            x0 = x1; y0 = y1;
+        }
+        p += 4*count;
+    }
+}
+
+static double far(double a, double b, double c, double d) { double x = fabs(a-c), y = fabs(b-d); return x > y ? x : y; }
+
+static void draw(uint32_t u, int picture)
+{
+    int flags = u2(u+2); uint32_t colour = u4(u+4), s = u4(20) + 8*u2(u);
+    Place o, c;
+    double fade = track(u4(u+12), flags, u2(u+8), picture, &o, &c);
+    double way = far(o.x, o.y, c.x, c.y), t;
+    if ((t = far(o.x+o.a, o.y+o.b, c.x+c.a, c.y+c.b)) > way) way = t;
+    if ((t = far(o.x+o.c, o.y+o.d, c.x+c.c, c.y+c.d)) > way) way = t;
+    if ((t = far(o.x+o.a+o.c, o.y+o.b+o.d, c.x+c.a+c.c, c.y+c.b+c.d)) > way) way = t;
+    int n = 1 + (int)(way * W / u2(8));
+    if (n > 64) n = 64;
+    top = H; bottom = 0;
+    for (int i = 0; i < n; i++) shape(s, between(o, c, (i+0.5)/n), 1.0/n);
+    float rgb[3] = { colour >> 16 & 255, colour >> 8 & 255, colour & 255 };
+    for (int y = top; y < bottom; y++) {
+        float *r = acc + y*(W+2), *q = pic + 3*y*W; double a = 0;
+        for (int x = 0; x < W; x++, q += 3) {
+            a += r[x]; r[x] = 0;
+            if (a < 1e-4) continue;
+            float k = (a > 1 ? 1 : a) * fade;
+            for (int i = 0; i < 3; i++) q[i] = flags & ADDS ? fminf(q[i] + k*rgb[i], 255) : q[i] + k*(rgb[i]-q[i]);
+        }
+        r[W] = r[W+1] = 0;
+    }
+}
+
+int main(int n, char **v)
+{
+    FILE *f = fopen(v[1], "rb");
+    if (n < 5 || !f) return fprintf(stderr, "film squares.dat first count width\n"), 1;
+    fseek(f, 0, SEEK_END); long size = ftell(f); rewind(f);
+    d = malloc(size);
+    if (fread(d, 1, size, f) != (size_t)size || memcmp(d, "ESGS", 4) || u4(44) != size) return fprintf(stderr, "not a data file\n"), 1;
+    int first = atoi(v[2]), count = atoi(v[3]);
+    W = atoi(v[4]); H = W * u2(10) / u2(8);
+    acc = calloc((W+2)*H, sizeof *acc); pic = malloc(3*W*H*sizeof *pic);
+    uint8_t *out = malloc(3*W*H);
+    for (int p = first; p < first+count; p++) {
+        memset(pic, 0, 3*W*H*sizeof *pic);
+        for (uint32_t i = 0, u = u4(28); i < u4(24); i++, u += 20)
+            if ((unsigned)(p - (int)u2(u+8)) < u2(u+10)) draw(u, p);
+        for (int i = 0; i < 3*W*H; i++) out[i] = pic[i] + 0.5f;
+        fwrite(out, 3*W*H, 1, stdout);
+    }
+    return 0;
+}
