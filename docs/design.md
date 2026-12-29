@@ -39,7 +39,17 @@ One list of shapes for a picture, two ways to draw it:
 A picture is drawn by one of them, never by both in turns: for 1.2 ms after a job of the engine the CPU's stores go to memory (measured on the board, Masagin's docs/board.md, CardCost).
 From the same table: the engine takes 24, 45, 175 and 869 clocks for a run of 8, 32, 128 and 640 pixels of one colour. So long runs are cheap and short ones are not: what it draws is chosen by counted clocks, and what does not change since this buffer's last picture is left out if that is less.
 If the engine does not end, the CPU goes on with the next picture and STATS says so (Masagin: `honig_run()`).
-- AGA: the engine cannot reach chip RAM, so the CPU draws. 4 bitplanes of greys; the two parts with colour get a palette of their own. The OS is off, and comes back at the end.
+
+### AGA
+The engine cannot reach chip RAM. Two ways, from the same list of shapes; which one is the default is decided by a board run of both:
+1. **CPU**: spans, and Masagin's way to the bitplanes, changed parts only.
+2. **Blitter** (`BLITTER`; Paul, 2026-12-29): it fills the upright rectangles, straight into the bitplanes, with the first and last word's masks for the edges. It runs while the CPU works out the next shapes. What is turned or an outline: its edges are drawn as lines and the blitter fills between them, or the CPU draws it, whichever is quicker.
+
+- What is known: a blit that only writes takes two colour clocks a word, so 3.5 MB a second at most on an A1200. The CPU writes 7.0 there (measured on the board). So the blitter wins by running beside the CPU and by touching little, not by its rate: one bitplane of 640x360 takes it 8 ms, four take 32.
+- So the palette is made for few planes. To try first: plane 0 alone says white, whatever the others hold, and the other three hold black and seven greys for blurred edges. A white area is then one plane, not four.
+- Not known: whether the core's blitter keeps the A1200's rate with this screen on. E06 measures that first.
+- The two parts with colour are bitmaps with a palette of their own, in both ways.
+- The OS is off, and comes back at the end.
 Taken from Masagin (`../masagin`, the engine's part from its branch `honig`: src/honig.c, tools/honig): the Amiga program, sound, copy routines, c2p, AMMX macros, bench, tests. See its docs/reuse.md.
 
 ## How we know that it is right
@@ -48,4 +58,4 @@ Taken from Masagin (`../masagin`, the engine's part from its branch `honig`: src
 3. Speed: simulated first, then on the board. Only the board's figures count.
 
 ## Order
-E01 converter and shape data, E02 PC renderer and comparison, E03 drawing with the Honig 3D engine (with its model on the PC), E04 the CPU's way, E05 Amiga program RTG, E06 AGA, E07 sound, E08 board run.
+E01 converter and shape data, E02 PC renderer and comparison, E03 drawing with the Honig 3D engine (with its model on the PC), E04 the CPU's way, E05 Amiga program RTG, E06 AGA with the CPU and with the blitter, E07 sound, E08 board run.
