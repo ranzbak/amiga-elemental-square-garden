@@ -166,6 +166,25 @@ def levels(v):
     return struct.unpack_from('>5f', dict(v.data)['aRbp'], 8)
 
 
+READ = {'ADBE ' + x for x in (
+    'Anchor Point', 'Position', 'Scale', 'Rotate Z', 'Opacity', 'Mask Shape', 'Mask Offset', 'Vector Shape', 'Vector Fill Color',
+    'Vector Stroke Color', 'Vector Stroke Width', 'Vector Anchor', 'Vector Anchor Point', 'Vector Position', 'Vector Scale',
+    'Vector Rotation')}
+
+
+def name_the_rest(layer, g):
+    """Every setting that is in use and that nothing here reads"""
+    for name, v in g:
+        if name == 'ADBE Effect Parade':        # tint(), bitmap.graded() and convert.ripple() do these
+            continue
+        if isinstance(v, list):
+            if name.endswith('/enabled') and dict(v).get('visible'):
+                unsupported.add('layer style %s on layer %d %s' % (name, layer.id, layer.name))
+            name_the_rest(layer, v)
+        elif hasattr(v, 'expr') and (v.expr or name not in READ and (v.keys or any(v.value or []))):
+            unsupported.add('%s on layer %d %s' % (name, layer.id, layer.name))
+
+
 def leaves(project, comp, chain, tints):
     """Solids and outlines from the back to the front: (chain of levels, local matrix, outlines, colour, tints)"""
     for l in reversed(comp.layers):
@@ -173,6 +192,7 @@ def leaves(project, comp, chain, tints):
             continue
         if l.adjust or l.three or l.matte or l.auto or l.mode not in (2, 4):
             unsupported.add('layer switches of %d %s' % (l.id, l.name))
+        name_the_rest(l, l.props)
         src = project[l.src] if l.src else None
         lv = Level(comp, l)
         ch, ti = chain + [lv], tints + [l]
@@ -184,6 +204,8 @@ def leaves(project, comp, chain, tints):
             window = None
             if masks:
                 window = masks[0]
+                if len(masks) > 1:
+                    unsupported.add('second mask on layer %d %s' % (l.id, l.name))
             # Shapes that lie over each other cannot fade one by one: with nothing behind them black over them does it
             lv.covered = lv.fades and not any(lv.meets(b) for b in comp.layers[comp.layers.index(l)+1:])
             for x in leaves(project, src, ch, ti):
