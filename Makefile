@@ -1,4 +1,6 @@
 # make         build/squares.dat from the release
+# make amiga   build/Garden, the program for the Amiga; make dist: build/garden.zip with all that belongs to it
+# make test    a quick one, a minute; make check is the long one
 # make film    ~/.cache/esg/compare.mp4, the film left and ours right
 # make engine  ~/.cache/esg/engine.mp4, the film left and the 3D engine's pictures right
 # make check   the tests, then every picture of ours and of the engine against the film (half an hour)
@@ -28,7 +30,8 @@ build/play: tools/play.c $(PLAY) $(wildcard src/*.h tools/honig/*.h) | build
 	gcc -g -O2 -DHOST -fno-math-errno -Wall -Wextra -Wno-parentheses -o $@ tools/play.c $(PLAY) -lm
 
 # the 68k's. The Bartman/Abyss "Amiga C/C++" VSCode extension brings the compiler. -malign-int alone makes GCC pass each 32-bit argument in two halves
-CROSS = $(lastword $(wildcard $(HOME)/.vscode/extensions/bartmanabyss.amiga-debug-*/bin/linux))/opt/bin/m68k-amiga-elf-
+TOOLS = $(lastword $(wildcard $(HOME)/.vscode/extensions/bartmanabyss.amiga-debug-*/bin/linux))
+CROSS = $(TOOLS)/opt/bin/m68k-amiga-elf-
 M68K = -m68060 -mhard-float -malign-int -mno-strict-align -O3 -fno-math-errno -ffinite-math-only -fno-signed-zeros -fno-trapping-math -nostdlib -fomit-frame-pointer \
   -fno-tree-loop-distribute-patterns -fsingle-precision-constant
 flags:
@@ -41,6 +44,37 @@ build/render68k.elf: src/shapes.c src/lines.c src/engine.c $(wildcard src/*.h) |
 	@! $(CROSS)objdump -r $@ | grep R_68K_PC32 || { echo "$@: a jump that elf2hunk breaks"; false; }
 build/engine.so: $(PLAY) $(wildcard src/*.h tools/honig/*.h) | build
 	gcc -O2 -DHOST -fno-math-errno -w -shared -fPIC -o $@ $(PLAY) -lm
+
+
+# the program for the Amiga
+amiga: build/Garden
+build/Garden: build/garden.elf
+	@! $(CROSS)objdump -d $< | grep -E '$(BAD)' || { echo "$<: not for a 68060"; false; }
+	@! $(CROSS)objdump -r $< | grep R_68K_PC32 || { echo "$<: a jump that elf2hunk breaks"; false; }
+	$(TOOLS)/elf2hunk $< $@ > /dev/null
+build/garden.elf: src/amiga.c src/shapes.c src/lines.c src/engine.c $(wildcard src/*.h) | build
+	$(CROSS)gcc $(M68K) -Wall -Wextra -Wno-parentheses -Wno-pointer-sign -Wno-volatile-register-var -Wno-array-bounds -Werror -g -flto -flto-partition=one -fwhole-program \
+	  -Wl,--emit-relocs,-Ttext=0 $(filter %.c,$^) -o $@
+# the film's own track: it is the authors', as squares.dat is, and stays out of git
+build/garden.pcm: | build
+	nice -n 19 ffmpeg -nostdin -loglevel error -y -threads 1 -i $(AVI) -vn -f s16le -c:a pcm_s16le $@
+build/mkmusic: tools/mkmusic.c src/adpcm.h | build
+	gcc -O2 -Wall -Wextra $< -o $@
+build/garden.snd: build/mkmusic build/garden.pcm
+	nice -n 19 build/mkmusic 44100 < build/garden.pcm > $@
+build/Garden.info: tools/mkicon.py | build
+	$(PYTHON) $< build
+dist: build/garden.zip
+build/garden.zip: build/Garden build/squares.dat build/garden.snd build/Garden.info src/ReadMe
+	rm -rf build/dist $@; mkdir -p build/dist/Garden
+	cp build/Garden build/squares.dat build/garden.snd build/Garden.info src/ReadMe build/dist/Garden
+	cp build/Drawer.info build/dist/Garden.info
+	cd build/dist && nice -n 19 zip -qrX ../garden.zip Garden Garden.info
+build/machine_test: tests/machine_test.c src/machine.h src/adpcm.h | build
+	gcc -g -O1 -fsanitize=address,undefined -fno-sanitize-recover -Wall -Wextra $< -lm -o $@
+test: build/machine_test build/garden.snd build/garden.pcm build/Garden build/play_san build/squares.dat
+	build/machine_test build/garden.snd build/garden.pcm
+	nice -n 19 build/play_san build/squares.dat 0 119 39.7 costs > /dev/null
 
 build:
 	mkdir -p $@
@@ -66,5 +100,5 @@ check: build/film build/squares.dat build/play build/play_san build/render68k.el
 count: build/count build/squares.dat
 	nice -n 19 $^
 
-.PHONY: film engine check count flags
+.PHONY: film engine check count flags amiga dist test
 .DELETE_ON_ERROR:
