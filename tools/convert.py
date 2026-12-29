@@ -64,27 +64,33 @@ def turns(chain, ts):
 
 
 def way(chain, ts, base, whole, clips):
-    """Places at shutter open, at the worst bend, and at close, with the share of the time before the bend; and does it
-    bend at all? None if the shape is outside its composition."""
+    """Places at shutter open, at the bend, and at close, with the share of the time before the bend; and does it bend at
+    all? None if the shape is outside its composition. The bend is where the two straight pieces are nearest to the way."""
     if not any(lv.blur for lv in chain):
         m = crop(place(chain, ts, 0), base, whole, clips)
         return m and ([m] * 3, WEIGHT, False)
-    at = lambda s: crop(place(chain, ts, s), base, whole, clips)
-    ends = [at(s) for s in SHUTTER]
-    if None in ends:
+    keys = sorted(turns(chain, ts))
+    ms = {s: crop(place(chain, ts, s), base, whole, clips) for s in keys + list(SHUTTER)}
+    if None in ms.values():
         return None
-    a, b = (np.array(corners(m)) for m in ends)
-    best = None
-    for s in turns(chain, ts):
-        m, w = at(s), (s - SHUTTER[0]) / (SHUTTER[1] - SHUTTER[0])
-        if m is None:
+    if np.ptp([corners(m) for m in ms.values()], axis=0).max() > 8:     # a curved way can turn between keys too
+        more = [round(SHUTTER[0] + (SHUTTER[1] - SHUTTER[0]) * i/10, 4) for i in range(1, 10)]
+        ms.update({s: crop(place(chain, ts, s), base, whole, clips) for s in more})
+        if None in ms.values():
             return None
-        off = np.abs(a + (b-a)*w - corners(m)).max()
-        if s == MIDDLE:
-            middle = m, off
-        if off > BEND and (best is None or off > best[2]):
-            best = m, w, off
-    return ([ends[0], best[0], ends[1]], best[1], True) if best else ([ends[0], middle[0], ends[1]], WEIGHT, False)
+        keys += more
+    at = {(s - SHUTTER[0]) / (SHUTTER[1] - SHUTTER[0]): np.array(corners(m)) for s, m in ms.items()}
+
+    def worst(w):
+        """how far the way is from the two pieces that meet at w"""
+        return max(np.abs((at[0] + (at[w]-at[0])*v/w if v < w else at[w] + (at[1]-at[w])*(v-w)/(1-w)) - c).max()
+                   for v, c in at.items())
+    best = min(keys, key=lambda s: worst((s - SHUTTER[0]) / (SHUTTER[1] - SHUTTER[0])))
+    w = (best - SHUTTER[0]) / (SHUTTER[1] - SHUTTER[0])
+    bends = np.abs(at[0] + (at[1]-at[0])*w - at[w]).max() > BEND
+    if not bends:
+        best, w = MIDDLE, WEIGHT
+    return [ms[SHUTTER[0]], ms[best], ms[SHUTTER[1]]], w, bool(bends)
 
 
 def product(ms):
@@ -478,4 +484,5 @@ def write(out, shapes, uses):
     print(size, 'bytes;', total, 'nodes,', len(tracks), 'bytes of tracks;', len(points), 'of points')
 
 
-main(*sys.argv[1:])
+if __name__ == '__main__':
+    main(*sys.argv[1:])

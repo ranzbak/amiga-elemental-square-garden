@@ -153,16 +153,25 @@ static void bitmap(uint32_t s, Place m, double fade)
     }
 }
 
-static void draw(uint32_t u, int picture)
+/* Puts the edges of a use in acc, and its places; gives its opacity */
+static double cover(uint32_t u, int picture, Place *way)
 {
-    int flags = u2(u+2); uint32_t colour = u4(u+4), s = u4(20) + 8*u2(u);
-    Place way[3];
+    int flags = u2(u+2); uint32_t s = u4(20) + 8*u2(u);
     double bend, fade = track(u4(u+12), flags, picture, way, &bend);
-    if (flags & BITMAP) { bitmap(s, way[0], fade); return; }
+    if (flags & BITMAP) return fade;
     top = H; bottom = 0;
     if (!(flags & BLUR)) shape(s, way[0], 1);
     else if (!(flags & BENT)) sweep(s, way[0], way[1], 1);
     else { sweep(s, way[0], way[1], bend); sweep(s, way[1], way[2], 1 - bend); }
+    return fade;
+}
+
+static void draw(uint32_t u, int picture)
+{
+    int flags = u2(u+2); uint32_t colour = u4(u+4);
+    Place way[3];
+    double fade = cover(u, picture, way);
+    if (flags & BITMAP) { bitmap(u4(20) + 8*u2(u), way[0], fade); return; }
     float rgb[3] = { colour >> 16 & 255, colour >> 8 & 255, colour & 255 };
     for (int y = top; y < bottom; y++) {
         float *r = acc + y*(W+2), *q = pic + 3*y*W; double a = 0;
@@ -176,23 +185,37 @@ static void draw(uint32_t u, int picture)
     }
 }
 
-int main(int n, char **v)
+static int load(const char *name, int width)
 {
-    FILE *f = fopen(v[1], "rb");
-    if (n < 5 || !f) return fprintf(stderr, "film squares.dat first count width\n"), 1;
+    FILE *f = fopen(name, "rb");
+    if (!f) return 0;
     fseek(f, 0, SEEK_END); long size = ftell(f); rewind(f);
     d = malloc(size);
-    if (fread(d, 1, size, f) != (size_t)size || memcmp(d, "ESGS", 4) || u4(44) != size) return fprintf(stderr, "not a data file\n"), 1;
-    int first = atoi(v[2]), count = atoi(v[3]);
-    W = atoi(v[4]); H = W * u2(10) / u2(8);
+    if (fread(d, 1, size, f) != (size_t)size || size < 48 || memcmp(d, "ESGS", 4) || u4(44) != size) return 0;
+    fclose(f);
+    W = width; H = W * u2(10) / u2(8);
     acc = calloc((W+2)*H, sizeof *acc); pic = malloc(3*W*H*sizeof *pic);
+    return 1;
+}
+
+static int on(uint32_t u, int picture) { return (unsigned)(picture - (int)u2(u+8)) < u2(u+10); }
+
+static void picture(int p)
+{
+    memset(pic, 0, 3*W*H*sizeof *pic);
+    for (uint32_t i = 0, u = u4(28); i < u4(24); i++, u += 20) if (on(u, p)) draw(u, p);
+}
+
+#ifndef COUNT
+int main(int n, char **v)
+{
+    if (n < 5 || !load(v[1], atoi(v[4]))) return fprintf(stderr, "film squares.dat first count width\n"), 1;
     uint8_t *out = malloc(3*W*H);
-    for (int p = first; p < first+count; p++) {
-        memset(pic, 0, 3*W*H*sizeof *pic);
-        for (uint32_t i = 0, u = u4(28); i < u4(24); i++, u += 20)
-            if ((unsigned)(p - (int)u2(u+8)) < u2(u+10)) draw(u, p);
+    for (int p = atoi(v[2]), end = p + atoi(v[3]); p < end; p++) {
+        picture(p);
         for (int i = 0; i < 3*W*H; i++) out[i] = pic[i] + 0.5f;
         fwrite(out, 3*W*H, 1, stdout);
     }
     return 0;
 }
+#endif
