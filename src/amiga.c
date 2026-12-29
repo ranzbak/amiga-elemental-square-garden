@@ -117,6 +117,15 @@ static ULONG cia_clock(void)                    /* the E clock from that timer *
 	return h * (LATCH(per) + 1) + LATCH(per) - t1;
 }
 static ULONG eclock(void) { struct EClockVal v; ReadEClock(&v); return v.ev_lo; }
+/* Asleep, never in a loop around eclock(): ReadEClock() switches the interrupts off, and on the board AHI's calls stopped for good when Masagin did that */
+static void sleep_until(ULONG at)
+{
+	const LONG left = at - eclock();
+	if (left <= 0) return;
+	treq.tr_node.io_Command = TR_ADDREQUEST;
+	treq.tr_time.tv_secs = 0; treq.tr_time.tv_micro = left;         /* UNIT_ECLOCK: a struct EClockVal, ticks from now */
+	DoIO(&treq.tr_node);
+}
 
 /* ----------------------------------------------------------------- the sound */
 static long frames;                             /* of the track, 44,100 a second */
@@ -209,6 +218,7 @@ static ULONG sample0;                           /* FROM. Worked out before: an i
 static volatile ULONG calls, call_e;            /* AHI's, since the start, and when the last one came */
 static float t_ahi;                             /* music_time() at the last look, and when that was */
 static ULONG e_ahi;
+static float silent;                            /* AHI did not call for half a second, at this second of the track: from there on the E clock alone counts. 0: it calls */
 
 static void ahi_tick(void)
 {
@@ -286,12 +296,15 @@ static float music_time(void)                   /* the second of the track that 
 {
 	ULONG e, n, c;
 	float count, dt;
-	if (playing != 2) return from;
+	if (playing != 2 && !(ahi && eclock() - e_ahi > efreq / 2)) return from;
 	if (!ahi) return from + (LONG)(cia_clock() - beat0 * (LATCH(per) + 1)) * (5.f / RATE) / per;
 	do { n = calls; c = call_e; e = eclock(); } while (n != calls);
-	count = (LONG)(e - c) / (float)efreq;   /* since that call, but not beyond the next */
-	count = n * .02f + (count > .02f ? .02f : count);
 	dt = (e - e_ahi) / (float)efreq; e_ahi = e;
+	if (silent) return from + (t_ahi += dt);
+	if (playing != 2) { silent = from + .001f; return from; }               /* it never began */
+	count = (LONG)(e - c) / (float)efreq;
+	if (count > .5f) { silent = from + n * .02f + .001f; return from + (t_ahi = n * .02f + count); }
+	count = n * .02f + (count > .02f ? .02f : count);       /* since that call, but not beyond the next */
 	t_ahi = follow(t_ahi, dt, count);
 	return from + t_ahi;
 }
@@ -404,6 +417,39 @@ static int black(int b)                         /* all of a buffer: the borders 
 	if (lock) p96UnlockBitMap(sb[b]->sb_BitMap, lock);
 	return ok;
 }
+/* One picture a frame at most: that is 50 a second on a screen of 50 Hz (Paul), as all modes of the OpenAARS's own driver are, and each picture then stays as long as the others.
+   A core with a raster of its own for the card says when the vertical blank is: rtl/rtg/rtg_crtc.v and amiga_sw/rtg/minimig.card.asm, CRTC_STATUS, in MinimigAGA_TC64. Else 50 a second by the clock */
+#define RASTER (*(volatile UWORD *)0xb80160)    /* $C7 in the upper byte, 1 in the lowest bit: vertical blank */
+enum { LOOKS = 1 << 18 };                       /* at the raster, at most, whatever it says: some frames */
+static int raster;
+static ULONG frame, blank_at;                   /* E clock ticks: how long a frame takes, and when one began */
+static ULONG flipped[2];                        /* the last flip, the one before */
+static void raster_find(void)                   /* the core's number is known already */
+{
+	ULONG first = 0;
+	int k, n = LOOKS;
+	raster = RASTER >> 8 == 0xc7;
+	for (k = 0; k < 9 && raster; k++) {
+		while (RASTER & 1 && --n) ;
+		while (!(RASTER & 1) && --n > 0) ;
+		blank_at = eclock();
+		if (!k) first = blank_at;
+		if (n <= 0) raster = 0;
+	}
+	frame = (blank_at - first) / 8;
+	if (!raster || frame < efreq / 51) { raster = 0; frame = efreq / 50; blank_at = eclock(); }
+}
+static void next_frame(void)                    /* waits if the last flip was in this frame */
+{
+	const ULONG now = eclock(), begun = now - (now - blank_at) % frame;
+	int n = LOOKS;
+	if ((LONG)(flipped[0] - begun) < 0) return;
+	if (!raster) { sleep_until(begun + frame); return; }
+	sleep_until(begun + frame - efreq / 1000);              /* the last millisecond, awake: so the count of frames never drifts from the screen */
+	while (!(RASTER & 1) && --n) ;
+	blank_at = eclock();
+	if (!n) raster = 0;
+}
 static void events(void)
 {
 	struct IntuiMessage *m;
@@ -450,18 +496,17 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 {
 	struct TagItem mt[] = { { TAG_P96(3), W }, { TAG_P96(4), HIGH }, { TAG_P96(5), 16 }, { TAG_P96(1), 1UL << R5G6B5 }, { TAG_DONE, 0 } };    /* width, height, depth, formats */
 	struct TagItem play[] = { { AHI(80), TRUE }, { TAG_DONE, 0 } };
-	ULONG id, t0, t1, t2, t3, ft, begin, making, ended, flipped[2], showing = 0, over20 = 0, over15 = 0, busy = 0, idle, hz;
+	ULONG id, t0, t1, t2, t3, ft, begin, making, ended, showing = 0, over20 = 0, over15 = 0, busy = 0, idle;
 	long drawn = 0, fn = 0;
 	int b, k, lastb, viaahi;
 	const char *err;
 	float t = 0;
 
 	if (*(volatile UWORD *)0xdff3ea != 12847) return "This demo needs the board's 3D engine (compatible with Maggie 3D), and there is none.";
-	if (OpenDevice((STRPTR)TIMERNAME, UNIT_ECLOCK, &treq.tr_node, 0)) return "No timer.";
+	if (!(treq.tr_node.io_Message.mn_ReplyPort = CreateMsgPort()) || OpenDevice((STRPTR)TIMERNAME, UNIT_ECLOCK, &treq.tr_node, 0)) return "No timer.";
 	TimerBase = treq.tr_node.io_Device;
 	{ struct EClockVal v; efreq = ReadEClock(&v); }
 	per = efreq > 712000 ? 162 : 161;               /* NTSC, PAL */
-	/* Each mode in the settings of the OpenAARS's own driver has 50 frames a second (amiga_sw/rtg there), and Picasso96 has no tag to ask for that; STATS measures it */
 	if (!(P96Base = OpenLibrary((STRPTR)"Picasso96API.library", 2)) || (id = p96BestModeIDTagList(mt)) == (ULONG)INVALID_ID)
 		return "This demo needs Picasso96 with a 640x480 mode of 16 bits (R5G6B5).";
 
@@ -498,6 +543,7 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 	for (b = 0; b < 3; b++) if (!black(b)) return "The screen is not R5G6B5 in memory that the 3D engine sees.";
 	SetTaskPri(FindTask(NULL), 5);
 	if (ahi ? !ahi_load() || ahi_control(play) : !paula_start()) return ahi ? "AHI does not play." : "Both CIA-B timers are in use.";
+	raster_find();
 	music_begin();
 	if (stats) { spin(); busy = spins(); music_begin(); }   /* the sound plays by the second one. Then from the start again, for this took most of a second */
 	b = 0;
@@ -508,8 +554,8 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 		struct RenderInfo ri;
 		LONG lock;
 		int ok;
-		/* A flip shows from the next frame on, and with Picasso96 nothing waits for it. So the buffer whose turn it is can be seen until a frame has begun after the one that took its place: 20 ms */
-		while (eclock() - flipped[1] < efreq / 50) ;
+		/* A flip shows from the next frame on, and with Picasso96 nothing waits for it. So the buffer whose turn it is can be seen until a frame has begun after the one that took its place */
+		sleep_until(flipped[1] + frame);
 		events();
 		t = music_time();
 		if (quit || t >= film_pictures / 60.f || (secs && t >= start + secs)) break;
@@ -525,9 +571,7 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 		if (ok && fps_on) digits(ri.Memory, ri.BytesPerRow);
 		p96UnlockBitMap(sb[b]->sb_BitMap, lock);
 		if (!ok) return "The 3D engine did not end.";
-		/* At most 50 a second: on a screen of 50 Hz each picture then stays for one frame. The loop is for quicker screens, and lets the interrupt come a bit early */
-		if (eclock() - flipped[0] < efreq / 51) WaitTOF();
-		while (eclock() - flipped[0] < efreq / 51) ;
+		next_frame();
 		while (!ChangeScreenBuffer(scr, sb[b])) WaitTOF();
 		t3 = eclock();
 		flipped[1] = flipped[0]; flipped[0] = t3;
@@ -548,18 +592,17 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 	if (stats && drawn) {
 		LONG a[8];
 		idle = spins();                 /* before the Shell has anything to print */
-		WaitTOF(); hz = eclock(); for (k = 0; k < 25; k++) WaitTOF();
-		hz = eclock() - hz;
 		for (k = 0; k < PARTS; k++) say_part(parts[k].name, part + k);
 		say_part("ALL", part + PARTS);
 		TENTHS(0, MS(showing, drawn));
 		VPrintf((STRPTR)"  flip and wait for the screen %ld.%ld ms a picture\n", a);
 		a[0] = drawn; a[1] = over20; a[2] = over15;
 		VPrintf((STRPTR)"  %ld pictures; %ld took longer than 1/20 s, %ld of them longer than 1/15 s\n", a);
-		TENTHS(0, (LONG)(250.f * efreq / hz + .5f)); TENTHS(2, MS(making, 1000));
-		VPrintf((STRPTR)"  %ld.%ld frames a second by WaitTOF(); the textures took %ld.%ld s to make\n", a);
+		TENTHS(0, (LONG)(10.f * efreq / frame + .5f)); a[2] = (LONG)(raster ? "the card's raster" : "the clock, for there is no raster to look at"); TENTHS(3, MS(making, 1000));
+		VPrintf((STRPTR)"  %ld.%ld frames a second by %s; the textures took %ld.%ld s to make\n", a);
 		a[0] = (LONG)(viaahi ? ahiname : "Paula"); TENTHS(1, (LONG)(10 * from)); TENTHS(3, (LONG)(10 * t)); a[6] = MS(begin, 10); a[5] = a[6] / 1000; a[6] %= 1000;
 		VPrintf((STRPTR)"  played by %s, from second %ld.%ld to %ld.%ld in %ld.%03ld s of the E clock\n", a);
+		if (silent) { TENTHS(0, (LONG)(10 * silent)); VPrintf((STRPTR)"  THE SOUND STOPPED at second %ld.%ld: AHI did not call any more, and the E clock went on alone\n", a); }
 		TENTHS(0, busy > idle ? (LONG)(1e3f * (busy - idle) / busy) : 0); a[2] = busy; a[3] = idle;
 		VPrintf((STRPTR)"  the sound takes %ld.%ld %% of the processor (%ld ticks with it, %ld without)\n", a);
 	}
@@ -580,6 +623,7 @@ static void cleanup(void)
 	while (pieces) { void *const m = pieces; pieces = *(void **)m; FreeVec(m); }
 	if (P96Base) CloseLibrary(P96Base);
 	if (TimerBase) CloseDevice(&treq.tr_node);
+	if (treq.tr_node.io_Message.mn_ReplyPort) DeleteMsgPort(treq.tr_node.io_Message.mn_ReplyPort);
 }
 
 int go(void)
