@@ -30,19 +30,53 @@ def times(chain, picture):
     return r
 
 
-def places(chain, ts):
-    """Where each level is at shutter open, at the bend, and at close"""
-    out = []
-    blurred = any(lv.blur for lv in chain)
-    for s in (SHUTTER[0], MIDDLE, SHUTTER[1]) if blurred else (0,):
-        ms, blur, wait = [], False, s / RATE
-        for lv, t in zip(chain, ts):
-            if lv.blur is not None:
-                blur = lv.blur
-            ms.append(lv.matrix(t + wait if blur else t))
-            wait = abs(lv.inner(t + wait) - lv.inner(t))
-        out.append(ms)
-    return out * (3 if len(out) == 1 else 1)
+def place(chain, ts, s):
+    """The matrix of each level s pictures after the picture's own time, for the levels that blur"""
+    ms, blur, wait = [], False, s / RATE
+    for lv, t in zip(chain, ts):
+        if lv.blur is not None:
+            blur = lv.blur
+        ms.append(lv.matrix(t + wait if blur else t))
+        wait = abs(lv.inner(t + wait) - lv.inner(t))
+    return ms
+
+
+def turns(chain, ts):
+    """When the way bends while the shutter is open: at the keys"""
+    found, speed = {MIDDLE}, 1.0
+    for lv, t in zip(chain, ts):
+        for l in lv.parents if lv.blur else []:
+            for name, p in flatten.group(l.props, 'ADBE Transform Group'):
+                for k in getattr(p, 'keys', []):
+                    s = (k.t / p.rate * l.stretch + l.start - t) * RATE / speed
+                    if SHUTTER[0] < s < SHUTTER[1]:
+                        found.add(round(s, 4))
+        speed *= abs(lv.inner(t + 1) - lv.inner(t))
+    return found
+
+
+def way(chain, ts, base, whole, clips, name):
+    """Places at shutter open, at the worst bend, and at close, with the share of the time before the bend; and does it
+    bend at all? None if the shape is outside its composition."""
+    if not any(lv.blur for lv in chain):
+        m = crop(place(chain, ts, 0), base, whole, clips, name)
+        return m and ([m] * 3, WEIGHT, False)
+    at = lambda s: crop(place(chain, ts, s), base, whole, clips, name)
+    ends = [at(s) for s in SHUTTER]
+    if None in ends:
+        return None
+    a, b = (np.array(corners(m)) for m in ends)
+    best = None
+    for s in turns(chain, ts):
+        m, w = at(s), (s - SHUTTER[0]) / (SHUTTER[1] - SHUTTER[0])
+        if m is None:
+            return None
+        off = np.abs(a + (b-a)*w - corners(m)).max()
+        if s == MIDDLE:
+            middle = m, off
+        if off > BEND and (best is None or off > best[2]):
+            best = m, w, off
+    return ([ends[0], best[0], ends[1]], best[1], True) if best else ([ends[0], middle[0], ends[1]], WEIGHT, False)
 
 
 def product(ms):
@@ -194,7 +228,7 @@ def main(project, bitmaps, film, out):
             for f in pictures(chain, end):
                 ts = times(chain, f)
                 if ts:
-                    a, b, c, d, _, _ = product(places(chain, ts)[0])
+                    a, b, c, d, _, _ = product(place(chain, ts, 0))
                     big = max(big, abs(a), abs(b), abs(c), abs(d))
             if not big:
                 continue
@@ -212,16 +246,16 @@ def main(project, bitmaps, film, out):
                 g = flatten.tint(l, lv.inner(ts[chain.index(lv)]))
                 if g:
                     col = tuple(g(x) for x in col)
-            m = [crop(q, base, number == 0, clips, chain[-1].layer.name if hasattr(chain[-1], 'layer') else str(layers[-1].id)) for q in places(chain, ts)]
-            if None in m:
+            w = way(chain, ts, base, number == 0, clips,
+                    chain[-1].layer.name if hasattr(chain[-1], 'layer') else str(layers[-1].id))
+            if not w:
                 close()
                 continue
+            m, weight, bends = w
             stands = number == 0 and all(map(is_upright, m))
             if stands:
                 m = [upright(q) for q in m]
             pts = sum(map(corners, m), [])
-            c = np.array([corners(q) for q in m])
-            bends = np.abs(c[0] + (c[2]-c[0])*WEIGHT - c[1]).max() > BEND
             x0, y0, x1, y1 = box(pts)
             if o <= 0 or x1 <= 0 or y1 <= 0 or x0 >= W or y0 >= H or x1-x0 < 1e-3 or y1-y0 < 1e-3:
                 close()
@@ -231,8 +265,8 @@ def main(project, bitmaps, film, out):
                 close()
             if not rows:
                 first, look = f, k
-            bent |= bool(bends)
-            rows.append(m[0] + m[1] + m[2] + (o,))
+            bent |= bends
+            rows.append(m[0] + m[1] + m[2] + (o, weight))
         close()
     print(len(uses), 'uses', len(shapes.all), 'shapes')
     write(out, shapes, uses, end)
@@ -274,6 +308,8 @@ def write(out, shapes, uses, end):
                 tracks += struct.pack('>4i', m[4], m[5], m[0], m[3])
                 if flags & TURNS:
                     tracks += struct.pack('>2i', m[1], m[2])
+            if flags & BENT:
+                tracks += struct.pack('>i', fix(v[i, 19]))
             if flags & FADES:
                 tracks += struct.pack('>i', fix(v[i, 18]))
         total += len(at)
@@ -292,7 +328,7 @@ def write(out, shapes, uses, end):
     size = o_tracks + len(tracks)
     with open(out, 'wb') as f:
         f.write(struct.pack('>4s4H9I', b'ESGS', 1, RATE, W, H, end, len(shapes.all), o_shapes, len(uses), o_uses,
-                            o_starts, round(WEIGHT * 65536), 0, size))
+                            o_starts, *(round(s * 65536) for s in SHUTTER), size))
         for i in range(len(shapes.all)):
             o, a, b = struct.unpack_from('>I2H', stable, 8*i)
             f.write(struct.pack('>I2H', o + o_points, a, b))

@@ -25,6 +25,7 @@ class Level:
     """One layer in the chain from the film down to a solid or an outline."""
     def __init__(self, comp, layer):
         self.layer, self.comp, self.blur = layer, comp, layer.blur
+        self.covered = False    # it fades by black over it, see leaves()
         self.parents = []
         ids = {l.id: l for l in comp.layers}
         l = layer
@@ -58,9 +59,22 @@ class Level:
         return motion.place(anchor, v('Position', (self.comp.w/2, self.comp.h/2)), v('Scale', (1, 1)),
                             v('Rotate Z', (0,))[0])
 
-    def opacity(self, t):
+    def fade(self, own):
         p = dict(group(self.layer.props, 'ADBE Transform Group')).get('ADBE Opacity')
-        return motion.value(p, self.inner(t))[0] if p else 1.0
+        return motion.value(p, own)[0] if p else 1.0
+
+    def opacity(self, t):
+        return 1.0 if self.covered else self.fade(self.inner(t))
+
+    @property
+    def fades(self):
+        p = dict(group(self.layer.props, 'ADBE Transform Group')).get('ADBE Opacity')
+        return bool(p and p.keys)
+
+    def meets(self, other):
+        """is the other layer visible at the same time?"""
+        a, b = (sorted((l.start + l.ip*l.stretch, l.start + l.op*l.stretch)) for l in (self.layer, other))
+        return other.visible and not other.null and min(a[1], b[1]) - max(a[0], b[0]) > 1e-3
 
     def shown(self, t):
         """on at this time of its composition? A layer starts at the first frame at or after its in point."""
@@ -72,14 +86,11 @@ class Moving:
     """A matrix inside a layer that moves by itself: a mask with keys, or a group of an outline."""
     blur = None         # as the layer it is in
 
-    def __init__(self, f):
-        self.matrix = f
+    def __init__(self, f, fade=lambda t: 1.0):
+        self.matrix, self.opacity = f, fade
 
     def inner(self, t):
         return t
-
-    def opacity(self, t):
-        return 1.0
 
     def shown(self, t):
         return True
@@ -172,8 +183,13 @@ def leaves(project, comp, chain, tints):
             window = None
             if masks:
                 window = masks[0]
+            # Shapes that lie over each other cannot fade one by one: with nothing behind them black over them does it
+            lv.covered = lv.fades and not any(lv.meets(b) for b in comp.layers[comp.layers.index(l)+1:])
             for x in leaves(project, src, ch, ti):
                 yield x[:4] + ([(len(ch), src, window)] + (x[4] or []),)
+            if lv.covered:
+                yield (ch + [Moving(lambda t: rect(0, 0, src.w, src.h), lambda t: 1 - lv.fade(t))], None, (0, 0, 0), tints,
+                       [(len(ch), src, window)])
         elif src.colour:
             for sub, pts in solid(l, src, masks):
                 yield ch + sub, pts, src.colour[1:], ti, None

@@ -32,19 +32,22 @@ static Place between(Place p, Place q, double f)
     return (Place){ mix(p.a,q.a,f), mix(p.b,q.b,f), mix(p.c,q.c,f), mix(p.d,q.d,f), mix(p.x,q.x,f), mix(p.y,q.y,f) };
 }
 
-/* A use's places while the shutter is open (at open, where the way bends, at close) and its opacity, in one picture */
-static double track(uint32_t o, int flags, int picture, Place *way)
+/* A use's places while the shutter is open (at open, where the way bends, at close), the part of the time before the bend,
+   and its opacity, in one picture */
+static double track(uint32_t o, int flags, int picture, Place *way, double *bend)
 {
-    int n = flags & BENT ? 3 : flags & BLUR ? 2 : 1, size = 4 + (flags & TURNS ? 24 : 16) * n + (flags & FADES ? 4 : 0);
+    int n = flags & BENT ? 3 : flags & BLUR ? 2 : 1, size = 4 + (flags & TURNS ? 24 : 16) * n + (flags & BENT ? 4 : 0) + (flags & FADES ? 4 : 0);
     while (u2(o+2) && (int)(u2(o) + u2(o+2)) <= picture) o += size;
     double f = u2(o+2) ? (picture - (int)u2(o)) / (double)u2(o+2) : 0;
-    Place p[2][3]; double fade[2] = { 1, 1 };
+    Place p[2][3]; double fade[2] = { 1, 1 }, part[2] = { 1, 1 };
     for (int i = 0; i < 2; i++) {
         uint32_t q = o + (f > 0 ? i : 0) * size + 4;
         for (int j = 0; j < n; j++) q = get(q, flags & TURNS, &p[i][j]);
+        if (flags & BENT) part[i] = fx(q), q += 4;
         if (flags & FADES) fade[i] = fx(q);
     }
     for (int j = 0; j < n; j++) way[j] = between(p[0][j], p[1][j], f);
+    *bend = mix(part[0], part[1], f);
     return mix(fade[0], fade[1], f);
 }
 
@@ -131,7 +134,7 @@ static void draw(uint32_t u, int picture)
 {
     int flags = u2(u+2); uint32_t colour = u4(u+4), s = u4(20) + 8*u2(u);
     Place way[3];
-    double fade = track(u4(u+12), flags, picture, way), bend = u4(36) / 65536.0;
+    double bend, fade = track(u4(u+12), flags, picture, way, &bend);
     top = H; bottom = 0;
     if (!(flags & BLUR)) shape(s, way[0], 1);
     else if (!(flags & BENT)) sweep(s, way[0], way[1], 1);
