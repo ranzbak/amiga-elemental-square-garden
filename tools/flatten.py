@@ -1,8 +1,7 @@
 """Turns the project's compositions into one list of uses: a shape, a colour, and where it is in each picture.
 See docs/data.md."""
-import copy
 import math
-from types import SimpleNamespace as NS
+import struct
 
 import motion
 from motion import mul
@@ -96,7 +95,7 @@ class Moving:
         return True
 
 
-def flatten_curves(pts, open_, tol):
+def flatten_curves(pts, tol):
     """v0 out0 in1 v1 out1 .. -> polygon"""
     n = len(pts) // 3
     out = []
@@ -126,15 +125,20 @@ def rect(x0, y0, x1, y1):
     return (x1-x0, 0, 0, y1-y0, x0, y0)
 
 
+def effects(layer):
+    """(name, its settings) for each effect that is on"""
+    for name, e in group(layer.props, 'ADBE Effect Parade') if layer.fx else []:
+        if name != 'visible':
+            g = {}
+            for k, v in e:
+                g.update(v if isinstance(v, list) else {k: v})
+            yield name, g
+
+
 def tint(layer, t):
     """The layer's effects as a function grey 0..1 -> grey 0..1, or None; unknown ones are named in `unsupported`."""
     fs = []
-    for name, e in group(layer.props, 'ADBE Effect Parade') if layer.fx else []:
-        if name == 'visible':
-            continue
-        g = {}
-        for k, v in e:
-            g.update(v if isinstance(v, list) else {k: v})
+    for name, g in effects(layer):
         if name == 'ADBE Easy Levels2':
             black, white, gamma, lo, hi = levels(g[name + '-0002'])
             fs.append(lambda c, b=black, w=white, y=gamma, l=lo, h=hi:
@@ -145,7 +149,7 @@ def tint(layer, t):
         elif name == 'ADBE Invert':
             keep = motion.value(g[name + '-0002'], t)[0] / 100
             fs.append(lambda c, k=keep: c*k + (1-c)*(1-k))
-        else:
+        elif name != 'ADBE Ripple':     # convert.ripple()
             unsupported.add('%s on layer %d %s' % (name, layer.id, layer.name))
     def f(c):
         for g in fs:
@@ -159,10 +163,7 @@ unsupported = set()
 
 def levels(v):
     """Levels keeps its settings as floats in a private chunk: input black, white, gamma, output black, white."""
-    import struct
-    data = dict(v.data)['aRbs'] if isinstance(v.data, list) and 'aRbs' in dict(v.data) else v.data
-    raw = data if isinstance(data, bytes) else dict(data)['aRbp']
-    return struct.unpack_from('>5f', raw, 8)
+    return struct.unpack_from('>5f', dict(v.data)['aRbp'], 8)
 
 
 def leaves(project, comp, chain, tints):

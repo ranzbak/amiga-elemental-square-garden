@@ -130,11 +130,35 @@ static void sweep(uint32_t s, Place o, Place c, double w)
     for (int i = 0; i < n; i++) shape(s, between(o, c, (i+0.5)/n), w/n);
 }
 
+static float clamp(float x, float last) { return x < 0 ? 0 : x > last ? last : x; }
+
+/* An upright picture: 8 bits a pixel with its own 256 colours; between pixels it is mixed */
+static void bitmap(uint32_t s, Place m, double fade)
+{
+    int w = u2(s+4), h = u2(s+6);
+    uint32_t pal = u4(s), data = pal + 1024;
+    double k = W / (double)u2(8);
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        double u = ((x+0.5)/k - m.x) / m.a, v = ((y+0.5)/k - m.y) / m.d;
+        if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+        float a = clamp(u*w - 0.5, w-1), b = clamp(v*h - 0.5, h-1);
+        int i = a, j = b, i1 = i+1 < w ? i+1 : i, j1 = j+1 < h ? j+1 : j;
+        a -= i; b -= j;
+        for (int c = 0; c < 3; c++) {
+#define TEXEL(i, j) d[pal + 4*d[data + (j)*w + (i)] + 1 + c]
+            float t = (TEXEL(i,j)*(1-a) + TEXEL(i1,j)*a) * (1-b) + (TEXEL(i,j1)*(1-a) + TEXEL(i1,j1)*a) * b;
+            float *q = pic + 3*(y*W + x) + c;
+            *q += (t - *q) * fade;
+        }
+    }
+}
+
 static void draw(uint32_t u, int picture)
 {
     int flags = u2(u+2); uint32_t colour = u4(u+4), s = u4(20) + 8*u2(u);
     Place way[3];
     double bend, fade = track(u4(u+12), flags, picture, way, &bend);
+    if (flags & BITMAP) { bitmap(s, way[0], fade); return; }
     top = H; bottom = 0;
     if (!(flags & BLUR)) shape(s, way[0], 1);
     else if (!(flags & BENT)) sweep(s, way[0], way[1], 1);

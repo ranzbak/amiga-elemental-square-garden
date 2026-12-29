@@ -1,15 +1,23 @@
 """convert.py project.aep bitmaps/ film.avi squares.dat : the film's shapes and movement as one data file (docs/data.md)"""
+import math
+import os
 import struct
 import sys
 
 import numpy as np
+from PIL import Image
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # python3 -I leaves it out
 import aep
+import bitmap
 import flatten
+import motion
 from flatten import FIRST, RATE, SHUTTER, UNIT, box
 from motion import mul
 
 W, H = 1280, 720
+END = 4745
+CHEESE = 4531           # the project ends here with black; the film goes on
 BEND = 1.0              # a way that bends less than this, in the same pixels, counts as straight
 PLACE = 1 / 16          # a track may be this far off, in pixels of 1280x720
 FADE = 1 / 512
@@ -149,6 +157,12 @@ def moved(m, polygons):
     return [[(a*u + c*v + x, b*u + d*v + y) for u, v in p] for p in polygons]
 
 
+def inverse(m):
+    a, b, c, d, x, y = m
+    e = a*d - b*c
+    return d/e, -b/e, -c/e, a/e, (c*y - d*x)/e, (b*x - a*y)/e
+
+
 def area(polygons):
     return sum(a[0]*b[1] - b[0]*a[1] for p in polygons for a, b in zip(p, p[1:] + p[:1])) / 2
 
@@ -167,15 +181,10 @@ def trim(ms, base, polygons, clips):
         seen = lambda c: area(inside(moved(out, c), (0, 0, W, H)))
         if abs(seen(p) - seen(q)) < 0.5:
             continue
-        a, b, c, d, x, y = m
-        e = a*d - b*c
-        polygons = result = moved((d/e, -b/e, -c/e, a/e, (c*y - d*x)/e, (b*x - a*y)/e), q)
+        polygons = result = moved(inverse(m), q)
         if not result:
             return []
     return result
-
-
-DBG = open('build/names.txt', 'w')
 
 
 def is_upright(m):
@@ -189,7 +198,7 @@ def corners(m):
 
 
 class Shapes:
-    """Outlines, each once, in a square of 0..1; number 0 is the full square"""
+    """Outlines and pictures, each once, in a square of 0..1; number 0 is the full square"""
     def __init__(self):
         self.all, self.known = [[]], {(): 0}
 
@@ -204,8 +213,18 @@ class Shapes:
             self.all.append(unit)
         return self.known[key], flatten.rect(x0, y0, x1, y1)
 
+    def picture(self, key, make):
+        if key not in self.known:
+            self.known[key] = len(self.all)
+            self.all.append(make())
+        return self.known[key]
+
+    def whole(self, number):
+        """a full square, of one colour or a picture?"""
+        return not isinstance(self.all[number], list) or not self.all[number]
+
     def polygons(self, number):
-        return [[(x/16384, y/16384) for x, y in c] for c in self.all[number]] or [[(0, 0), (1, 0), (1, 1), (0, 1)]]
+        return not self.whole(number) and [[(x/16384, y/16384) for x, y in c] for c in self.all[number]] or [[(0, 0), (1, 0), (1, 1), (0, 1)]]
 
 
 def oriented(c, all_):
@@ -258,6 +277,39 @@ def pictures(chain, last):
     return range(lo, max(lo, hi))
 
 
+def ripple(ms, chain, ts, base, polygons):
+    """The outline after a Ripple effect on one of its compositions, or None. The effect has no published formula; this one
+    is fitted to the film's ground line, which it meets within 0.2 pixel."""
+    for n, (lv, t) in enumerate(zip(chain, ts), 1):
+        for name, g in flatten.effects(lv.layer) if hasattr(lv, 'layer') else []:
+            if name != 'ADBE Ripple':
+                continue
+            own = lv.inner(t)
+            radius, speed, width, height, phase = (motion.value(g[name + '-000' + i], own)[0] for i in '14567')
+            w, h = lv.layer.size
+            reach = math.hypot(w, h) * radius / 100
+            if not height or not reach:
+                return None
+            out, m = product(ms[:n]), mul(product(ms[n:]), base)
+            back = inverse(out)
+            x0, y0, x1, y1 = box(moved(back, [[(-100, -100), (W+100, H+100)]])[0])
+            r = []
+            for p in inside(moved(m, polygons), (x0, y0, x1, y1)):
+                q = []
+                for a, b in zip(p, p[1:] + p[:1]):
+                    steps = math.ceil(math.dist(a, b) / 8)
+                    for i in range(steps):
+                        x, y = (u + (v-u)*i/steps for u, v in zip(a, b))
+                        d = math.hypot(x - w/2, y - h/2)
+                        way = 0.35 * height * max(1 - d/reach, 0)**1.5 * math.cos(
+                            math.pi * d/width + math.radians(phase - 360*speed*own))
+                        k = 1 - way/d
+                        q.append((w/2 + (x-w/2)*k, h/2 + (y-h/2)*k))
+                r.append([q[i] for i in nodes(np.array(q), 0.1)])
+            return moved(inverse(m), r)
+    return None
+
+
 def main(project, bitmaps, film, out):
     p = aep.project(project)
     for c in p.values():
@@ -265,80 +317,95 @@ def main(project, bitmaps, film, out):
             src = p.get(l.src)
             l.size = (src.w, src.h) if src else (0, 0)
     shapes, uses = Shapes(), []
-    end = 4745
     for chain, outline, colour, layers, clips in flatten.leaves(p, p[2], [], []):
-        clips = clips or []
-        if colour is None:
+        name = getattr(outline, 'file', None)
+        if not name:
+            uses += run(shapes, chain, outline, colour, layers, clips or [])
             continue
-        rows, first, look, bent = [], None, None, False
-
-        def close():
-            nonlocal rows, bent
-            if rows:
-                uses.append((look, first, rows, bent))
-                print(len(uses)-1, [l.id for l in layers], file=DBG)
-            rows, bent = [], False
-        number, base, last_scale = 0, UNIT, None
-        if outline:
-            big = 0
-            for f in pictures(chain, end):
-                ts = times(chain, f)
-                if ts:
-                    a, b, c, d, _, _ = product(place(chain, ts, 0))
-                    big = max(big, abs(a), abs(b), abs(c), abs(d))
-            if not big:
-                continue
-            number, base = shapes.add([flatten.flatten_curves(c, False, 0.1 / min(big, 40)) for c in outline])
-        for f in pictures(chain, end):
-            ts = times(chain, f)
-            if not ts:
-                close()
-                continue
-            o = 1.0
-            for lv, t in zip(chain, ts):
-                o *= lv.opacity(t)
-            col = colour
-            for lv, l in list(zip([c for c in chain if c.blur is not None], layers))[::-1]:
-                g = flatten.tint(l, lv.inner(ts[chain.index(lv)]))
-                if g:
-                    col = tuple(g(x) for x in col)
-            w = way(chain, ts, base, number == 0, clips)
-            if not w:
-                close()
-                continue
-            m, weight, bends = w
-            n = number
-            if clips and not (number == 0 and all(map(is_upright, m))):
-                left = trim(place(chain, ts, MIDDLE), base, shapes.polygons(number), clips)
-                if left is not None:
-                    if not left:
-                        close()
-                        continue
-                    n, part = shapes.add(left)
-                    m = [mul(q, part) for q in m]
-            stands = n == 0 and all(map(is_upright, m))
-            if stands:
-                m = [upright(q) for q in m]
-            pts = sum(map(corners, m), [])
-            x0, y0, x1, y1 = box(pts)
-            if o <= 0 or x1 <= 0 or y1 <= 0 or x0 >= W or y0 >= H or x1-x0 < 1e-3 or y1-y0 < 1e-3:
-                close()
-                continue
-            k = tuple(round(min(max(x, 0), 1) * 255) for x in col), any(l.mode == 4 for l in layers), stands, n
-            if rows and k != look:
-                close()
-            if not rows:
-                first, look = f, k
-            bent |= bends
-            rows.append(m[0] + m[1] + m[2] + (o, weight))
-        close()
-    print(len(uses), 'uses', len(shapes.all), 'shapes')
-    write(out, shapes, uses, end)
+        key = name, tuple(l.id for l in layers if l.fx)
+        uses += run(shapes, chain, None, (0, 0, 0), [], clips or [],
+                    shapes.picture(key, lambda: bitmap.graded(bitmaps + '/' + name, layers)),
+                    flatten.rect(0, 0, outline.w, outline.h))
+    ends = []
+    k = W / bitmap.SIZE[0]
+    for f, x, y, im in bitmap.tail(film, CHEESE):
+        for u in ends:          # a later picture over all of it ends an earlier one
+            if u[2] is None and (not im or x <= u[1][0] and y <= u[1][1] and x + im.width >= u[1][2] and y + im.height >= u[1][3]):
+                u[2] = f
+        if im:
+            ends.append([f, (x, y, x + im.width, y + im.height), None, shapes.picture(f, lambda: im)])
+    for f, (x0, y0, x1, y1), last, number in ends:
+        m = flatten.rect(x0*k, y0*k, x1*k, y1*k)
+        uses.append((((0, 0, 0), False, True, number), f, [m*3 + (1.0, WEIGHT)] * (last - f), False))
+    used = sorted({0} | {look[3] for look, *_ in uses})
+    shapes.all = [shapes.all[i] for i in used]
+    uses = [(look[:3] + (used.index(look[3]),), *u) for look, *u in uses]
+    write(out, shapes, uses)
     for u in sorted(flatten.unsupported):
         print('NOT SUPPORTED:', u)
 
 
-def write(out, shapes, uses, end):
+def run(shapes, chain, outline, colour, layers, clips, number=0, base=UNIT):
+    """The uses of one solid, outline or picture: a new one starts where it was away or looks different"""
+    uses, rows, look, first, bent = [], [], None, 0, False
+
+    def close():
+        nonlocal rows, bent
+        if rows:
+            uses.append((look, first, rows, bent))
+        rows, bent = [], False
+
+    if outline:
+        big = 0
+        for f in pictures(chain, END):
+            ts = times(chain, f)
+            if ts:
+                big = max([big] + [abs(x) for x in product(place(chain, ts, 0))[:4]])
+        if not big:
+            return []
+        number, base = shapes.add([flatten.flatten_curves(c, 0.1 / min(big, 40)) for c in outline])
+    whole = shapes.whole(number)
+    for f in pictures(chain, END):
+        ts = times(chain, f)
+        w = ts and way(chain, ts, base, whole, clips)
+        if not w:
+            close()
+            continue
+        m, weight, bends = w
+        n = number
+        ms = place(chain, ts, MIDDLE)
+        left = ripple(ms, chain, ts, base, shapes.polygons(number))
+        if left is None and clips and not (whole and all(map(is_upright, m))):
+            left = trim(ms, base, shapes.polygons(number), clips)
+        if left:
+            n, part = shapes.add(left)
+            m = [mul(q, part) for q in m]
+        stands = shapes.whole(n) and all(map(is_upright, m))
+        if stands and not n:
+            m = [upright(q) for q in m]
+        x0, y0, x1, y1 = box(sum(map(corners, m), []))
+        o, col = 1.0, colour
+        for lv, t in zip(chain, ts):
+            o *= lv.opacity(t)
+        for lv, l in list(zip([c for c in chain if c.blur is not None], layers))[::-1]:
+            g = flatten.tint(l, lv.inner(ts[chain.index(lv)]))
+            if g:
+                col = tuple(g(x) for x in col)
+        if left == [] or o <= 0 or x1 <= 0 or y1 <= 0 or x0 >= W or y0 >= H or x1-x0 < 1e-3 or y1-y0 < 1e-3:
+            close()
+            continue
+        k = tuple(round(min(max(x, 0), 1) * 255) for x in col), any(l.mode == 4 for l in layers), stands, n
+        if k != look:
+            close()
+        if not rows:
+            first, look = f, k
+        bent |= bends
+        rows.append(m[0] + m[1] + m[2] + (o, weight))
+    close()
+    return uses
+
+
+def write(out, shapes, uses):
     table, tracks, total = [], bytearray(), 0
     fix = lambda x: round(x * 65536)
     for (colour, adds, stands, number), first, rows, bent in uses:
@@ -360,6 +427,8 @@ def write(out, shapes, uses, end):
             flags |= BLUR | (BENT if bent else 0)
         if adds:
             flags |= ADDS
+        if number and shapes.whole(number):
+            flags |= BITMAP
         off = len(tracks)
         for i, j in zip(at, at[1:] + [None]):
             tracks += struct.pack('>2H', first + i, j - i if j else 0)
@@ -379,6 +448,13 @@ def write(out, shapes, uses, end):
     head = 48
     points, stable = bytearray(), b''
     for s in shapes.all:
+        if not isinstance(s, list):
+            stable += struct.pack('>I2H', len(points), *s.size)
+            q = s.quantize(256, dither=Image.Dither.NONE)
+            colours = (q.getpalette() + [0] * 768)[:768]
+            points += b''.join(b'\0' + bytes(colours[i:i+3]) for i in range(0, 768, 3)) + q.tobytes()
+            points += b'\0' * (-len(points) % 4)
+            continue
         stable += struct.pack('>I2H', len(points), len(s), sum(map(len, s)))
         points += b''.join(struct.pack('>H', len(c)) for c in s) + b'\0\0' * (len(s) & 1)
         points += b''.join(struct.pack('>2h', *q) for c in s for q in c)
@@ -389,7 +465,7 @@ def write(out, shapes, uses, end):
     o_tracks = o_points + len(points)
     size = o_tracks + len(tracks)
     with open(out, 'wb') as f:
-        f.write(struct.pack('>4s4H9I', b'ESGS', 1, RATE, W, H, end, len(shapes.all), o_shapes, len(uses), o_uses,
+        f.write(struct.pack('>4s4H9I', b'ESGS', 1, RATE, W, H, END, len(shapes.all), o_shapes, len(uses), o_uses,
                             o_starts, *(round(s * 65536) for s in SHUTTER), size))
         for i in range(len(shapes.all)):
             o, a, b = struct.unpack_from('>I2H', stable, 8*i)

@@ -105,6 +105,12 @@ def group(l, scale):
     return r
 
 
+def file_name(pin):
+    a = find(pin, 'Alas')
+    b = find(a, 'alas') if a else None
+    return b[b.rfind(b':')+1:].split(b'\0')[0].decode('latin1') if b else None
+
+
 def layer(l, scale):
     d = find(l, 'ldta')
     a = int.from_bytes(d[37:40], 'big')
@@ -138,7 +144,8 @@ def project(path):
                     s, o = find(pin, 'sspc'), find(pin, 'opti')
                     out[id_] = NS(kind='foot', id=id_, w=struct.unpack_from('>H', s, 32)[0],
                                   h=struct.unpack_from('>H', s, 36)[0], type=o[:4], raw=o, pin=pin,
-                                  colour=struct.unpack_from('>4f', o, 10) if o[:4] == b'Soli' else None)
+                                  colour=struct.unpack_from('>4f', o, 10) if o[:4] == b'Soli' else None,
+                                  file=file_name(pin))
             if t in ('Fold', 'Item', 'Sfdr') and isinstance(v, list):
                 walk(v)
     walk(chunks(d, 0, len(d))[0][1])
