@@ -193,27 +193,27 @@ static int sum_up(Cover *to)
 INLINE int cover_at(const Cover *s, int x) { return between(s->c, s[1].c, s[1].x - s->x, x - s->x); }
 /* three points in a row of the same grey are two */
 #define PUT(X, V) do { const int x_ = X, v_ = V; if (o[-1].v == v_ && o[-2].v == v_) o[-1].x = x_; else { o->x = x_; o->v = v_; o++; } } while (0)
-/* a shape over the part of a line at p, that is from a to b: gives the end of the new one at o */
-static Point *lay(const Point *p, Point *o, const Cover *s, const Cover *last, int a, int b, int grey, int adds)
+/* a shape from a to b over the part of a line at p, that ends at end: gives the end of the new one at o */
+static Point *lay(const Point *p, Point *o, const Cover *s, const Cover *last, int a, int b, int end, int grey, int adds)
 {
 	int x, c;
 #define OVER(V, C) ({ const u32 c__ = C, v__ = V; const int g_ = adds ? v__ + (grey * c__ >> 16) : (v__ * (ONE - c__) >> 16) + (grey * c__ >> 16); g_ > FULL ? FULL : g_; })
 	COUNT(C_LAYS, 1);
 	while (s[1].x <= a) s++;
-	if (s->x <= a) { x = a; c = cover_at(s, a); }
-	else for (x = s->x, c = 0; p->x < x; p++) PUT(p->x, p->v);
+	if (s->x <= a) { x = a; c = cover_at(s, a); } else { x = s->x; c = 0; }
+	for (; p->x < x; p++) PUT(p->x, p->v);
 	if (p->x > x) p--;
 	for (;; s++) {
-		int to, end;
+		int to, next;
 		while (p[1].x <= x) p++;
 		PUT(x, OVER(grey_at(p, x), c));
 		if (x == b || s + 1 == last) break;
-		to = s[1].x; end = s[1].c;
-		if (to > b) { to = b; end = cover_at(s, b); }
-		if (c != ONE || end != ONE || adds) for (; p[1].x < to; p++) PUT(p[1].x, OVER(p[1].v, c == end ? c : cover_at(s, p[1].x)));
-		x = to; c = end;
+		to = s[1].x; next = s[1].c;
+		if (to > b) { to = b; next = cover_at(s, b); }
+		if (c != ONE || next != ONE || adds) for (; p[1].x < to; p++) PUT(p[1].x, OVER(p[1].v, c == next ? c : cover_at(s, p[1].x)));
+		x = to; c = next;
 	}
-	while (p[1].x <= b) { p++; PUT(p->x, p->v); }
+	while (p[1].x <= end) { p++; PUT(p->x, p->v); }
 	return o;
 }
 /* ------------------------------------------------------------------ a picture */
@@ -351,27 +351,31 @@ static void covers_row(Track *t, int y)
 /* The shapes of this row, and from where to where they are: what is asked the most, side by side */
 typedef struct { int from, to; Track *t; } Active;
 static Active active[MOSTSHOWN]; static int nactive;
-/* The line from a to b. What lies under a shape that covers all of it is not looked at */
+/* The line from a to b. What lies under a shape that covers all of it is not looked at; and if one covers its beginning or its end, what lies under that is drawn only where it does not */
 static const Point *part(int a, int b)
 {
-	static Track *over[MOSTSHOWN]; const Cover *cover; Cover plain[4];
-	int n = 0, v = back, k = 0; Point *p = parts[0] + 2, *o; const Active *i = active + nactive;
+	static struct { Track *t; int from, to; } over[MOSTSHOWN]; const Cover *cover; Cover plain[4];
+	int n = 0, v = back, k = 0, from = a, to = b; Point *p = parts[0] + 2, *o; const Active *i = active + nactive;
 	while (i != active) {
 		Track *t;
-		if ((--i)->from >= b || i->to <= a) continue;
-		t = i->t;
-		if (t->c == ONE && t->x[1] <= a && t->x[2] >= b && !t->adds) { v = t->grey; break; }
-		over[n++] = t;
+		if ((--i)->from >= to || i->to <= from) continue;
+		t = i->t; over[n].t = t; over[n].from = from; over[n].to = to;
+		if (t->c == ONE && !t->adds) {
+			if (t->x[1] <= from) { if (t->x[2] >= to) { v = t->grey; break; } if (t->x[2] > from) from = t->x[2]; }
+			else if (t->x[2] >= to && t->x[1] < to) to = t->x[1];
+		}
+		n++;
 	}
 	p[0].x = a; p[1].x = b; p[0].v = p[1].v = p[2].v = v; p[2].x = RIGHTMOST; o = p + 2;
 	while (n--) {
-		Track *const t = over[n]; const int grey = t->grey;
-		if (o - p == 2 && p[0].v == grey && p[1].v == grey && !t->adds || o - p + t->points > MOSTPOINTS - 8) continue;
+		Track *const t = over[n].t; const int grey = t->grey, from = t->x[0] > over[n].from ? t->x[0] : over[n].from, to = over[n].to; const Point *q = p;
+		while (q[1].x <= from) q++;
+		if (q->v == grey && q[1].v == grey && (q[1].x >= t->x[3] || q[1].x >= to) && !t->adds || o - p + t->points > MOSTPOINTS - 8) continue;           /* it is there already */
 		if (!(cover = t->cover)) {
 			plain[0].x = t->x[0]; plain[1].x = t->x[1]; plain[2].x = t->x[2]; plain[3].x = t->x[3]; plain[0].c = plain[3].c = 0; plain[1].c = plain[2].c = t->c;
 			cover = plain;
 		} else if (t->kind == OUTLINE) { while (cover[1].x <= a) { cover++; t->points--; } t->cover = cover; }          /* the next column is further right, and the next row has a new cover */
-		o = lay(p, parts[k ^= 1] + 2, cover, cover + t->points, a, b, grey, t->adds);
+		o = lay(p, parts[k ^= 1] + 2, cover, cover + t->points, over[n].from, to, b, grey, t->adds);
 		p = parts[k] + 2; o->x = RIGHTMOST; o->v = o[-1].v;
 	}
 	return p;
