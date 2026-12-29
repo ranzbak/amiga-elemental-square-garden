@@ -34,21 +34,16 @@ static void *(*room)(u32 bytes);
    there is another one under it */
 enum { ROUND = 3, WHITE = 253 };
 
-/* 4 x 4 pixels in DXT1: the two that are furthest apart, and 3 and 5 eighths between them */
-static void block(u8 *to, const u8 *const *p)
+/* The colours that a pixel can be: as the engine has them, and how bright. Pixels in DXT1: 4 x 4, the brightest and the darkest, and 3 and 5 eighths between them */
+static struct { u16 c, bright; } ink[256];
+static void set_ink(int i, int r, int g, int b) { ink[i].c = (r * 31 + 127) / 255 << 11 | (g * 63 + 127) / 255 << 5 | (b * 31 + 127) / 255; ink[i].bright = r + 2 * g + b; }
+static void block(u8 *to, const u8 *p)
 {
-	const u8 *a = p[0], *b = p[0]; int i, k, c0, c1, most = 0; u32 bits = 0;
-	for (k = 0; k < 2; k++) for (b = a, most = i = 0; i < 16; i++) {
-		const int r = p[i][0] - b[0], g = p[i][1] - b[1], c = p[i][2] - b[2], d = r * r + g * g + c * c;
-		if (d > most) { most = d; a = p[i]; }
-	}
-#define TO_565(p) ((p[0] * 31 + 127) / 255 << 11 | (p[1] * 63 + 127) / 255 << 5 | (p[2] * 31 + 127) / 255)
-	c0 = TO_565(a); c1 = TO_565(b);
-	if (c0 < c1) { const u8 *const t = a; a = b; b = t; k = c0; c0 = c1; c1 = k; }
-	if (c0 != c1) for (i = 0; i < 16; i++) {
-		const int d = 16 * ((a[0] - b[0]) * (p[i][0] - b[0]) + (a[1] - b[1]) * (p[i][1] - b[1]) + (a[2] - b[2]) * (p[i][2] - b[2]));
-		bits |= (u32)(d >= 13 * most ? 0 : d >= 8 * most ? 2 : d >= 3 * most ? 3 : 1) << 2 * i;
-	}
+	int i, high = p[0], low = p[0], most, c0, c1; u32 bits = 0;
+	for (i = 1; i < 16; i++) { const int v = ink[p[i]].bright; if (v > ink[high].bright) high = p[i]; if (v < ink[low].bright) low = p[i]; }
+	c0 = ink[high].c; c1 = ink[low].c; low = ink[low].bright; most = ink[high].bright - low;
+	if (c0 != c1) for (i = 16; i--; ) { const int d = 16 * (ink[p[i]].bright - low); bits = bits << 2 | (d >= 8 * most ? d >= 13 * most ? 0 : 2 : d >= 3 * most ? 3 : 1); }
+	if (c0 < c1) { const int c = c0; c0 = c1; c1 = c; bits ^= 0x55555555; }
 	to[0] = c0; to[1] = c0 >> 8; to[2] = c1; to[3] = c1 >> 8; to[4] = bits; to[5] = bits >> 8; to[6] = bits >> 16; to[7] = bits >> 24;
 }
 static int size_of(int n) { int k = 5; while (1 << k < n) k++; return k; }
@@ -57,15 +52,16 @@ static int make_bitmap(Texture *t, const u8 *shape, int fades)
 {
 	const u8 *const colours = film + u4(shape), *const pixels = colours + 1024;
 	const int w = u2(shape + 4), h = u2(shape + 6); int x, y, i, k; u8 *to;
-	static u8 bright[1024];
 	t->size = size_of(w > h ? w : h); t->w = w; t->h = h;
-	for (i = 0; i < 1024; i++) { const int c = colours[i] + ROUND * 2; bright[i] = c > 255 ? 255 : c; }
 	for (k = 0; k <= fades; k++, t->sizes++) {
-		const u8 *const from = k ? bright : colours;
+		for (i = 0; i < 256; i++) {
+			const u8 *const c = colours + 4 * i + 1; const int more = k * ROUND * 2, r = c[0] + more, g = c[1] + more, b = c[2] + more;
+			set_ink(i, r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+		}
 		if (!(to = t->tile[k] = room((h + 7 >> 2) << t->size + 1))) return 0;
 		for (y = 0; y < h + 4; y += 4) for (x = 0; x < 1 << t->size; x += 4, to += 8) if (x < w + 4) {
-			const u8 *p[16];
-			for (i = 0; i < 16; i++) { const int a = x + (i & 3), b = y + (i >> 2); p[i] = from + 4 * pixels[(b < h ? b : h - 1) * w + (a < w ? a : w - 1)] + 1; }
+			u8 p[16];
+			for (i = 0; i < 16; i++) { const int a = x + (i & 3), b = y + (i >> 2); p[i] = pixels[(b < h ? b : h - 1) * w + (a < w ? a : w - 1)]; }
 			block(to, p);
 		}
 	}
@@ -76,7 +72,7 @@ static u8 *tile_at, *tile_end; static int mean, tile_y; static u8 tile_line[1 <<
 static void tile_rows(int end)
 {
 	enum { N = 1 << LTILE };
-	static u8 before[N]; static union { u8 at[N]; u32 four[N / 4]; } texels[4]; int x, i, k, last = 0;
+	static u8 before[N]; static union { u8 at[N]; u32 four[N / 4]; } texels[4]; int x, i, last = 0;
 	static u8 line[N];
 	if (tile_y == end) return;
 	for (x = 0; x < N; x++) { const int v = tile_line[x]; line[x] = mean == 1 ? v + last + 1 >> 1 : v; last = v; }
@@ -87,14 +83,12 @@ static void tile_rows(int end)
 			texels[y & 3].at[x] = v && v < 255 ? v + ROUND - ((255 - WHITE + ROUND) * v >> 8) : v; before[x] = line[x];
 		}
 		if ((y & 3) == 3) for (x = 0; x < N; x += 4, tile_at += 8) {
-			u8 grey[16][3]; const u8 *q[16]; const u32 one = texels[0].four[x / 4];
-			if (one == (one & 255) * 0x01010101 && one == texels[1].four[x / 4] && one == texels[2].four[x / 4] && one == texels[3].four[x / 4]) {        /* most are of one grey, and block() takes long */
-				const int v = one & 255, c = (v * 31 + 127) / 255 * 0x801 | (v * 63 + 127) / 255 << 5;
+			const u32 one = texels[0].four[x / 4]; u32 p[4];
+			for (i = 0; i < 4; i++) p[i] = texels[i].four[x / 4];
+			if (one == (one & 255) * 0x01010101 && one == p[1] && one == p[2] && one == p[3]) {        /* most are of one grey, and block() takes long */
+				const int c = ink[one & 255].c;
 				tile_at[0] = tile_at[2] = c; tile_at[1] = tile_at[3] = c >> 8; tile_at[4] = tile_at[5] = tile_at[6] = tile_at[7] = 0;
-				continue;
-			}
-			for (i = 0; i < 16; i++) { for (k = 0; k < 3; k++) grey[i][k] = texels[i >> 2].at[x + (i & 3)]; q[i] = grey[i]; }
-			block(tile_at, q);
+			} else block(tile_at, (const u8 *)p);
 		}
 	}
 	tile_y = end;
@@ -111,6 +105,7 @@ static int make_outline(Texture *t, int number)
 	static Shown s; static Place p; const Shown *const list = &s;
 	const Moves m = shape_moves(number); const float way = most(m.dx, m.dy); int k, i;
 	if (m.pictures < 10 || m.w > 8 * W || m.h + 2 * MARGIN > H) return 1;
+	for (i = 0; i < 256; i++) set_ink(i, i, i, i);
 	t->size = LTILE; t->down = m.dy > m.dx; t->w = m.w; t->h = m.h;
 	t->x = m.x - down(m.x); t->y = m.y - down(m.y);         /* the first one is made so far off the texels as it stands off the pixels, and is sharp there */
 	s.number = number; s.at = &p; s.flags = OPAQUE; s.colour = 0xffffff; s.places = 1; s.bend = s.fade = 1;

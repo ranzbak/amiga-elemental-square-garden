@@ -1,6 +1,6 @@
 /* What the CPU does for a picture: engine_picture(), on the simulated core. It logs clocks and checksums, on the PC (HOST) names and the same checksums: bench.sh puts them side by side.
    Cold: with empty caches; warm: after the picture before, 1/60 s earlier. The textures are not made: only what is known of them, which the PC writes into a header first.
-   TEXTURE: the time to make that of this outline, instead */
+   TEXTURE: the time to make that of this outline, instead, or -n: of bitmap n */
 #include "../../src/engine.c"
 static const float times[] = { TIMES };
 static u32 sum(void)
@@ -13,6 +13,9 @@ static u32 sum(void)
 	return s;
 }
 #ifdef TEXTURE
+#define N abs_(TEXTURE)
+INLINE int abs_(int i) { return i < 0 ? -i : i; }
+static void make(void) { texture[N].sizes = 0; if (TEXTURE < 0) make_bitmap(texture + N, film + u4(film + 20) + 8 * N, 0); else make_outline(texture + N, N); }
 static u32 sum_of(const Texture *t) { u32 s = 0; int k; const u8 *p; for (k = 0; k < t->sizes; k++) for (p = t->tile[k]; p != t->tile[k] + 4096; p++) SUM(*p); return s; }
 #endif
 #ifdef HOST
@@ -27,7 +30,7 @@ int main(int n, char **v)
 	if (!shapes_open(dat, DATSIZE) || !engine_open(malloc(ENGINE_LISTS), malloc(ENGINE_TEXTURES), big)) return 1;
 	if (n > 2) { for (i = 0; i < u4(film + 16); i++) printf("{ %d, %d, %d, %.9g, %.9g, %.9g, %.9g },\n", texture[i].sizes, texture[i].size, texture[i].down, texture[i].w, texture[i].h, texture[i].x, texture[i].y); return 0; }
 #ifdef TEXTURE
-	{ const u8 *const from = big(0); texture[TEXTURE].sizes = 0; make_outline(texture + TEXTURE, TEXTURE); printf("the texture of outline %d, %d bytes|picture|1|%08x\n", TEXTURE, (int)((u8 *)big(0) - from), sum_of(texture + TEXTURE)); return 0; }
+	{ const u8 *const from = big(0); make(); printf("the texture of shape %d, %d bytes|picture|1|%08x\n", N, (int)((u8 *)big(0) - from), sum_of(texture + N)); return 0; }
 #endif
 	for (i = 0; i < sizeof times / 4; i++) {
 		if (times[i] >= 1) engine_picture(times[i] - 1, 0, 1280);
@@ -51,7 +54,7 @@ int main(void)
 	span = (Span *)((u32)lists + 15 & ~15); bands = (Band *)(span + MOSTSPANS); area = (Area *)(bands + MOSTBANDS); texture = known_;
 	for (i = 0; i < sizeof known / 28; i++) { texture[i].sizes = known[i][0]; texture[i].size = known[i][1]; texture[i].down = known[i][2]; texture[i].w = known[i][3]; texture[i].h = known[i][4]; texture[i].x = known[i][5]; texture[i].y = known[i][6]; }
 #ifdef TEXTURE
-	{ const u32 t = clock_(); room = big; texture[TEXTURE].sizes = 0; make_outline(texture + TEXTURE, TEXTURE); LOG = 0; LOG = clock_() - t; LOG = sum_of(texture + TEXTURE); return 0; }
+	{ const u32 t = clock_(); room = big; make(); LOG = 0; LOG = clock_() - t; LOG = sum_of(texture + N); return 0; }
 #endif
 	for (i = 0; i < sizeof times / 4; i++) {
 		u32 t, c[2] = { 0, 0 };

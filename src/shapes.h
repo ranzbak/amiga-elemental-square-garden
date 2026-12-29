@@ -40,6 +40,7 @@ extern int film_pictures;
 int shapes_open(const void *dat, u32 size);     /* 0: this is not the file */
 int shapes_at(float time);              /* what is there at this time, in 1/60 s: gives how many in shown */
 int shape_hides(const Shown *s);        /* nothing under it can be seen */
+int shape_covers(const Shown *s, const Shown *under);        /* nor anything of that one */
 /* An outline that is white or black, and upright: its size when it is first, in pixels, and for how many pictures it is there in that size; the longest ways across and down while the shutter is open; and
    where it stands the longest */
 typedef struct { float w, h, dx, dy, x, y; int pictures; } Moves;

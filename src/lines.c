@@ -5,7 +5,7 @@ enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define COPY_WAY 5.f                    /* pixels that an outline moves from one of its copies to the next */
 #define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next, */
 #define THIN .4f                        /* or this much of its shorter side, for else there are stripes; but not if there are more shapes than FEW: the time is worth more for rows then */
-enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, FEW = 64, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
+enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, SLIGHT = ONE / 256, FEW = 64, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
 
 /* A shape along a line: each ramp adds h from x0 to x1, and the sum is how much it covers there, of ONE */
 typedef struct { int x0, x1, h; } Ramp;
@@ -16,7 +16,7 @@ typedef struct { s16 next, owner, still, moves; int now, by, h, wide, y0, y1; } 
    row; now: where the side is at the row's top, and then by more a row for so many rows. whole: its share of the time from the look before, of ONE; still to moves: it is as high as the row is */
 typedef struct { float x[4], y[4]; int now[2], by[2], whole; s16 rows[2], still, moves; signed char bottom, at[2]; } Look;
 typedef struct { int x, y, mx, my; } Corner;             /* in FINE steps; and its way to the next copy */
-/* How a shape covers a row, from row to row. x: where that begins, is even (of c), is not any more, and ends; cover: its points, if it is not only that; due: the row where it has to be worked out again.
+/* How a shape covers a row, from row to row. x: where that begins, is even (of c, -1: it is not), is not any more, and ends; cover: its points, if it is not only that; due: the row where it has to be worked out again.
    From still to moves it stays the same, else for so many rows at a time as each says; end is not one of them. Kept to 64 bytes, for all that is looked at has to stay in the cache */
 enum { PLAIN, SWEPT, TURNED, OUTLINE };
 typedef struct {
@@ -90,8 +90,10 @@ static void cross(Track *t, int y)
 		a = a + b >> 1;
 		if (a + half < -FINE) left += h; else if (a - half < (W + 1) * FINE) { add_ramp(a, half, h); sum += h; }
 	}
+	if (left > -SLIGHT && left < SLIGHT) left = 0;          /* it is only rounding, and the line would be another one from end to end */
+	sum += left;
 	if (left) add_ramp(-3 * FINE / 2, FINE / 2, left);
-	if (sum + left) add_ramp(W * FINE + 5 * FINE / 2, FINE / 2, -(sum + left));
+	if (sum <= -SLIGHT || sum >= SLIGHT) add_ramp(W * FINE + 5 * FINE / 2, FINE / 2, -sum);
 }
 /* where a side is at the top of row y, that is not one after the row before */
 static __attribute__((noinline)) int side_at(Look *l, int k, int y)
@@ -255,7 +257,7 @@ static void add_edges(const Shown *s, int owner, const Place *p, const Place *q,
 	/* in the middle of the first copy's way; k and g make FINE steps of the points in the file */
 	const float by = 1.f / copies, f = .5f * by, k = FINE / 16384.f, g = k * by, x = (p->x + way.x * f) * FINE, y = (p->y + way.y * f) * FINE;
 	const float a = (p->a + way.a * f) * k, b = (p->b + way.b * f) * k, c = (p->c + way.c * f) * k, d = (p->d + way.d * f) * k;
-	const int h = (int)((a * d - b * c < 0 ? -share : share) * by), spread = fine(far + 2);
+	const int h = (int)((a * d - b * c < 0 ? -share : share) * by), spread = fine(far * by + 2);
 	static Corner corner[MOSTCORNERS + 1];
 	int m, i, copy;
 	for (m = 0; m < contours; m++) {
@@ -274,10 +276,13 @@ static void add_edges(const Shown *s, int owner, const Place *p, const Place *q,
 			at.x = X; at.y = Y;
 			if (moves) { at.mx = (int)(way.x * FINE * by + (way.a * u + way.c * v) * g); at.my = (int)(way.y * FINE * by + (way.b * u + way.d * v) * g); } else at.mx = at.my = 0;
 			if (!i) *kept = at;
-			if (X < left) left = X;
-			if (X > right) right = X;
-			if (Y < top) top = Y;
-			if (Y > bottom) bottom = Y;
+			for (copy = 0; copy < 1 + moves; copy++) {      /* where the first copy and the last one are */
+				const int X_ = X + (copies - 1) * copy * at.mx, Y_ = Y + (copies - 1) * copy * at.my;
+				if (X_ < left) left = X_;
+				if (X_ > right) right = X_;
+				if (Y_ < top) top = Y_;
+				if (Y_ > bottom) bottom = Y_;
+			}
 		}
 		points += 4 * n;
 		if (right < -spread || left > W * FINE + spread || bottom <= -spread || top >= H * FINE + spread) continue;              /* beside the picture both of its sides are, too */
@@ -329,10 +334,14 @@ static void covers_row(Track *t, int y)
 	if (m) {
 		x[0] = now[0].x; x[3] = now[m - 1].x;
 		if (m == 4 && now[1].c == now[2].c) { c = now[1].c; x[1] = now[1].x; x[2] = now[2].x; now = 0; }
+		else {
+			int i, longest = 0;
+			for (i = 1; i < m; i++) if (now[i].c == now[i - 1].c && now[i].x - now[i - 1].x > longest) { x[1] = now[i - 1].x; x[2] = now[i].x; longest = x[2] - x[1]; c = now[i].c; }
+		}
 	}
 	if (m && t->points && c >= 0 && c == t->c) {
-		if (x[0] != t->x[0] || x[1] != t->x[1]) changes(x[0] < t->x[0] ? x[0] : t->x[0], x[1] > t->x[1] ? x[1] : t->x[1]);
-		if (x[2] != t->x[2] || x[3] != t->x[3]) changes(x[2] < t->x[2] ? x[2] : t->x[2], x[3] > t->x[3] ? x[3] : t->x[3]);
+		if (now || t->cover || x[0] != t->x[0] || x[1] != t->x[1]) changes(x[0] < t->x[0] ? x[0] : t->x[0], x[1] > t->x[1] ? x[1] : t->x[1]);
+		if (now || t->cover || x[2] != t->x[2] || x[3] != t->x[3]) changes(x[2] < t->x[2] ? x[2] : t->x[2], x[3] > t->x[3] ? x[3] : t->x[3]);
 	} else {
 		if (t->points) changes(t->x[0], t->x[3]);
 		if (m) changes(x[0], x[3]);
@@ -406,8 +415,11 @@ void lines_draw(const Shown *const *s, int n, int black, int white, To *to)
 			if (!OUTLINED(a)) { t->kind = TURNED; add_looks(a, t, first, n <= FEW); j = 4 * t->looks + 4; work += (t->end - first) * (t->looks + 1); if (t->looks == 1) t->each = 1; }
 			else {
 				t->kind = OUTLINE; t->each = 1; t->first = -1;
-				if (a->places == 1) add_edges(a, i, a->at, a->at, a->fade * ONE);
+				for (j = i + 1; j < n && !shape_covers(s[j], a); j++) ;                /* it has many edges, so a look is worth it */
+				if (j < n) t->end = first;
+				else if (a->places == 1) add_edges(a, i, a->at, a->at, a->fade * ONE);
 				else { add_edges(a, i, a->at, a->at + 1, a->fade * ONE * a->bend); if (a->places == 3) add_edges(a, i, a->at + 1, a->at + 2, a->fade * ONE * (1 - a->bend)); }
+				j = 0;
 			}
 		}
 		ncovers += j; if (ncovers > MOSTCOVERS - 8) { ncovers -= j; t->end = first; }

@@ -98,6 +98,22 @@ int shape_hides(const Shown *s)
 	for (i = 0; i < s->places; i++) if (s->at[i].x > .01f || s->at[i].y > .01f || s->at[i].x + s->at[i].a < W - .01f || s->at[i].y + s->at[i].d < H - .01f) return 0;
 	return 1;
 }
+int shape_covers(const Shown *s, const Shown *under)
+{
+	int i, k;
+	if (s->number || s->fade < 1 || s->flags & ADDS) return 0;
+	for (i = 0; i < s->places; i++) {               /* the corners of what is under it are inside it by a pixel */
+		const Place *const p = s->at + i; const float area = p->a * p->d - p->b * p->c, one = __builtin_fabsf(area);
+		const float u_edge = __builtin_fabsf(p->c) + __builtin_fabsf(p->d), v_edge = __builtin_fabsf(p->a) + __builtin_fabsf(p->b);
+		for (k = 0; k < 4; k++) {
+			const float x = (k & 1 ? most(least(under->x1, W), 0) : least(most(under->x0, 0), W)) - p->x, y = (k & 2 ? most(least(under->y1, H), 0) : least(most(under->y0, 0), H)) - p->y;
+			float u = x * p->d - y * p->c, v = y * p->a - x * p->b;
+			if (area < 0) { u = -u; v = -v; }
+			if (u < u_edge || u > one - u_edge || v < v_edge || v > one - v_edge) return 0;
+		}
+	}
+	return 1;
+}
 /* gives if it can be seen, and 2 if it hides all */
 static int show(Shown *s, Place *at, Place *one, const u8 *use, const u8 *node, float time)
 {

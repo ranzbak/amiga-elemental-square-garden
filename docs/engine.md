@@ -33,5 +33,4 @@ White over black is one pass, added. Over anything else a second texture takes a
 
 **A fade of all of the picture** is no pass: it changes the lines and the light of the textures.
 
-The engine cuts light off to 565; so 3 of 255 are added to every grey first.
-
+The engine cuts light off to 565; so the lines' greys go from 3 to 253 instead of 0 to 255, which makes the cut a rounding.
