@@ -13,12 +13,11 @@ def pictures(path, width, height, pixels='rgb24'):
     p = subprocess.Popen(['ffmpeg', '-v', 'fatal', '-threads', '1', '-i', path, '-an', '-fps_mode', 'passthrough', '-vf',
                           'scale=%d:%d:flags=area:out_range=full' % (width, height), '-pix_fmt', pixels, '-f', 'rawvideo', '-'],
                          stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
-    n, i = 0, 0
-    while n < PICTURES:
-        if i <= len(at) and (i == 0 or (n >= at[i] if i < len(at) else n > at[-1])):
-            new = p.stdout.read(size)
-            i += 1
-            data = new if len(new) == size else data
-        yield data
-        n += 1
+    n, data = 0, None
+    for last in at + [PICTURES - 1]:        # a left out picture is a repeat of the one before it, which got the later stamp
+        new = p.stdout.read(size)
+        data = new if len(new) == size else data
+        while n <= last:
+            yield data
+            n += 1
     p.kill()

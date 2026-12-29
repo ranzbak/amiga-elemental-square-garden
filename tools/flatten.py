@@ -195,6 +195,7 @@ def solid(l, src, masks):
     for inverted, mode, s, grow in info:
         assert mode == 1 and all(is_rect(o) for o in s.outlines), l.id
         b = [box(scaled(o, w, h)) for o in s.outlines]
+        clamp = lambda x, m: min(max(x, 0), m)
         def at(t, s=s, b=b, grow=grow):
             if not s.keys:
                 x = b[0]
@@ -204,15 +205,13 @@ def solid(l, src, masks):
                 f = motion.ease(s.keys[j], s.keys[n], 0, 0.0, 1.0, t) if n > j and t > s.keys[j].t else 0.0
                 x = [p + (q-p)*f for p, q in zip(b[j], b[n])]
             g = motion.value(grow, t)[0] if grow else 0
-            return x[0]-g, x[1]-g, x[2]+g, x[3]+g
+            return clamp(x[0]-g, w), clamp(x[1]-g, h), clamp(x[2]+g, w), clamp(x[3]+g, h)
         if not inverted:
             yield [Moving(lambda t, at=at: rect(*at(t)))], None
         else:       # what is left of the solid at the four sides
-            clamp = lambda x, m: min(max(x, 0), m)
             for side in range(4):
                 def strip(t, side=side, at=at):
                     x0, y0, x1, y1 = at(t)
-                    x0, x1, y0, y1 = clamp(x0, w), clamp(x1, w), clamp(y0, h), clamp(y1, h)
                     return rect(*[(0, 0, x0, h), (x1, 0, w, h), (x0, 0, x1, y0), (x0, y1, x1, h)][side])
                 yield [Moving(strip)], None
 
