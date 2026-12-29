@@ -6,7 +6,9 @@ The film on a Picasso96 screen, 640x360 in 16 bits: the 3D engine if it is there
 ## Acceptance
 - Three screen buffers, and never a picture drawn into one that is still seen (Paul, 2026-12-30).
 - At most 50 pictures a second (Paul: PAL, as AGA).
-- `STATS` as in Masagin.
+- Keys: **F1** shows the pictures a second or hides them, **Esc** and **F10** end the film (Paul).
+- Arguments: `STATS` (at the end: pictures a second, and where the time went), `FROM seconds` (where to begin), `TIME seconds` (how long). As in Masagin; Ink has `TIME`, too.
+- The same keys and arguments on AGA (E06).
 
 ## Notes
 - With Picasso96 on the board `ChangeScreenBuffer()` waits for nothing, and a flip shows from the next frame on. So three buffers alone are not enough: wait until 20 ms after the flip before the last one, as `off_screen()` in `../masagin-honig/src/amiga.c`.
@@ -15,3 +17,5 @@ The film on a Picasso96 screen, 640x360 in 16 bits: the 3D engine if it is there
 - The film has 60 pictures a second; the data give the shapes at any time, so 50 is no loss but the time between pictures.
 - 50 a second is 2.27 M clocks a picture at 113.44 MHz, for all of it; 60 was 1.89 M.
 - Whether the engine is there and works has to be known before the lists are made.
+- Take the keys, the counter, `STATS`, `FROM` and `TIME` from Masagin's `src/amiga.c`: its counter comes from Ink. The engine draws straight into the card's buffer, so the digits are written after it has ended.
+- The Ink session was asked on 2026-12-30 what its code does not say (digits over the engine's pictures, keys without the OS, timing).
