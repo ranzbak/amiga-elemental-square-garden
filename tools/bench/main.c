@@ -6,8 +6,8 @@ static u32 sum(void)
 {
 	u32 s = 0; int i;
 #define SUM(x) s = (s << 1 | s >> 31) + (u32)(x)
-	for (i = 0; i < nspans; i++) { SUM(span[i].x); SUM(span[i].n); SUM(span[i].light); }
-	for (i = 0; i < nbands; i++) { SUM(bands[i].y); SUM(bands[i].rows); }
+	for (i = 0; i < nspans; i++) SUM(span[i]);
+	for (i = 0; i < nbands; i++) { SUM(bands[i].at); SUM(bands[i].rows); }
 	for (i = 0; i < nareas; i++) { SUM(area[i].mode); SUM(area[i].light); SUM(area[i].x); SUM(area[i].y); SUM(area[i].n); SUM(area[i].rows); SUM(area[i].du); }
 	return s;
 }

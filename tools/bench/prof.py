@@ -16,14 +16,16 @@ for l in sys.stdin:
 if on > 1: at, n = keep                        # up to the last STAMP; else it was cut short: all there is
 total = sum(at.values()); start = [a for a, _ in sym]; by = collections.Counter()
 for pc, c in at.items(): by[sym[max(0, bisect.bisect(start, pc)-1)][1]] += c
-print(f'{total/1e6:.2f} M clocks')
+print(f'{total/1e6:.2f} M clocks, {sum(n.values())/1e6:.2f} M instructions')
 # by function as it is written, inlined or not
 src = subprocess.run([T+'addr2line', '-f', '-i', '-a', '-e', elf], input='\n'.join(hex(pc) for pc in at), capture_output=True, text=True).stdout.splitlines()
 inner = collections.Counter()
 for i, l in enumerate(src):
     if l.startswith('0x'): pc = int(l, 16); inner[src[i+1].split('.')[0] if src[i+1] != '??' else sym[max(0, bisect.bisect(start, pc)-1)][1]] += at[pc]
 print('as written: ' + ', '.join(f'{f} {c/1e3:.0f}' for f, c in inner.most_common(60)))
-for s, c in by.most_common(24): print(f'  {c/1e6:7.3f} M  {s}')
+times = collections.Counter()
+for pc, k in n.items(): times[sym[max(0, bisect.bisect(start, pc)-1)][1]] += k
+for s, c in by.most_common(24): print(f'  {c/1e6:7.3f} M  {times[s]/1e6:7.3f} M  {s}')
 dis = {}
 for l in subprocess.run([T+'objdump', '-d', '--no-show-raw-insn', elf], capture_output=True, text=True).stdout.splitlines():
     p = l.split(':', 1)

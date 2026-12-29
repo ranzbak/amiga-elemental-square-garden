@@ -4,17 +4,19 @@
 #include "lines.h"
 
 enum { MODE_BILINEAR = 1, MODE_16BIT = 4, MODE_ADD = 0x40, MODE_MULTIPLY = 0x80, MODE_CLAMP = 0x100 };
-enum { MOSTSPANS = 40960, MOSTBANDS = H, MOSTAREAS = 256 };
+enum { MOSTSPANS = 40960, MOSTBANDS = W / COLUMN * H, MOSTAREAS = 256 };
 
-/* pixels side by side: bytes from the row's first pixel, how many, light and what a pixel adds to it */
-typedef struct { u16 x, n; u32 light; } Span;
-/* the same spans for some rows */
-typedef struct { u16 y, rows; int from, n; } Band;
+/* Pixels side by side: the light's upper ten bits, how many, and what a pixel adds to the light. It is small because the CPU's cache is: what does not stay in it costs 9 clocks a byte */
+typedef u32 Span;
+enum { SPAN = 16, N_OF_SPAN = 63 };
+/* the same spans for some rows of a column of the lines; at: y * 32 + column */
+typedef struct { u16 at, rows, from, n; } Band;
 /* a rectangle of a texture, or of white in some colour. u, v at its first pixel, 8.24; rows go down in the texture by dv */
 typedef struct { u32 tex; u16 size, mode; u32 colour, light; int u, v, du, dv; s16 x, y, n, rows; } Area;
 _Static_assert(MOSTSPANS * sizeof(Span) + MOSTBANDS * sizeof(Band) + MOSTAREAS * sizeof(Area) <= ENGINE_LISTS, "ENGINE_LISTS");
 static Span *span; static Band *bands; static Area *area;
 static int nspans, nbands, nareas;
+static Band *open_[W / COLUMN];                          /* the last one of each column */
 static u32 white, at_; static int pitch_;
 
 /* ------------------------------------------------------------------ textures */
@@ -69,17 +71,16 @@ static int make_bitmap(Texture *t, const u8 *shape, int fades)
 	return 1;
 }
 /* A line of an outline as greys, and each fourth one as blocks. mean: of two texels, 1: side by side, 2: one over the other */
-static u8 *tile_at, *tile_end; static int mean;
-static void to_tile(const Point *p, int y, int rows)
+static u8 *tile_at, *tile_end; static int mean, tile_y; static u8 tile_line[1 << LTILE];
+static void tile_rows(int end)
 {
 	enum { N = 1 << LTILE };
-	static u8 line[N], before[N], texels[4][N]; int x, i, k, last = 0;
-	for (x = 0; x < N; x++) {
-		const int at = x * PIXEL + PIXEL / 2; int v;
-		while (p[1].x <= at) p++;
-		v = grey_at(p, at) >> 8; line[x] = mean == 1 ? v + last + 1 >> 1 : v; last = v;
-	}
-	for (; rows-- && tile_at != tile_end; y++) {
+	static u8 before[N], texels[4][N]; int x, i, k, last = 0; 
+	static u8 line[N];
+	if (tile_y == end) return;
+	for (x = 0; x < N; x++) { const int v = tile_line[x]; line[x] = mean == 1 ? v + last + 1 >> 1 : v; last = v; }
+	for (; tile_y < end && tile_at != tile_end; tile_y++) {
+		const int y = tile_y;
 		for (x = 0; x < N; x++) {
 			const int v = mean == 2 && y ? line[x] + before[x] + 1 >> 1 : line[x];
 			texels[y & 3][x] = v && v < 255 - ROUND ? v + ROUND : v; before[x] = line[x];
@@ -90,23 +91,31 @@ static void to_tile(const Point *p, int y, int rows)
 			block(tile_at, q);
 		}
 	}
+	tile_y = end;
+}
+static void to_tile(const Point *p, int x, int y)
+{
+	int i;
+	if (x >= 1 << LTILE) return;
+	tile_rows(y);
+	for (i = x * PIXEL + PIXEL / 2; i < (x + COLUMN) * PIXEL; i += PIXEL) { while (p[1].x <= i) p++; tile_line[i / PIXEL] = grey_at(p, i) >> 8; }
 }
 static int make_outline(Texture *t, int number)
 {
-	static Shown s; const Shown *const list = &s;
+	static Shown s; static Place p; const Shown *const list = &s;
 	float w, h, dx, dy, way; int k, i;
 	if (shape_moves(number, &w, &h, &dx, &dy) < 10 || w > 8 * W || h + 2 * MARGIN > H) return 1;
 	t->size = LTILE; t->down = dy > dx; t->w = up(w - .1f); t->h = up(h - .1f); way = dy > dx ? dy : dx;
-	s.shape = film + u4(film + 20) + 8 * number; s.flags = OPAQUE; s.colour = 0xffffff; s.places = 1; s.bend = s.fade = 1;
+	s.number = number; s.at = &p; s.flags = OPAQUE; s.colour = 0xffffff; s.places = 1; s.bend = s.fade = 1;
 	for (k = 0; k < SIZES && (!k || longer(way, k - 1)); k++, t->sizes++) {
 		const float by = 1 / shrinks[k], a = t->down ? t->w : t->w * by, d = t->down ? t->h * by : t->h;
 		const int tiles = (up(a) + 2 * MARGIN + INNER - 1) / INNER, rows = up(d) + 2 * MARGIN + 7 >> 2, bytes = rows << LTILE + 1;
 		mean = k ? 1 + t->down : 0;
 		if (!(t->tile[k] = room(2 * tiles * bytes))) return 0;
 		for (i = 0; i < tiles; i++) {
-			s.at[0].x = MARGIN - i * INNER - (mean == 1 ? .5f : 0); s.at[0].y = MARGIN - (mean == 2 ? .5f : 0); s.at[0].a = a; s.at[0].d = d; s.y0 = s.at[0].y; s.y1 = s.y0 + d;
-			tile_at = t->tile[k] + i * bytes; tile_end = tile_at + bytes;
-			lines_draw(&list, 1, to_tile);
+			p.x = MARGIN - i * INNER - (mean == 1 ? .5f : 0); p.y = MARGIN - (mean == 2 ? .5f : 0); p.a = a; p.d = d; s.y0 = p.y; s.y1 = s.y0 + d;
+			tile_at = t->tile[k] + i * bytes; tile_end = tile_at + bytes; tile_y = 0;
+			lines_draw(&list, 1, to_tile); tile_rows(H);
 		}
 		for (i = 0; i < tiles * bytes; i += 8) {        /* white less these: the colours change places */
 			const u8 *const from = t->tile[k] + i; u8 *const to = t->tile[k] + tiles * bytes + i; int j;
@@ -135,34 +144,38 @@ int engine_open(void *lists, void *memory, void *(*big)(u32 bytes))
 }
 
 /* ------------------------------------------------------------------ lists */
-/* The spans of a line. Greys that are as good as the same are one */
+/* The spans of a column. Greys that are as good as the same are one */
 enum { SAME = 3 << 8 };
-static void to_spans(const Point *p, int y, int rows)
+static void to_spans(const Point *p, int x, int y)
 {
-	Span *s = span + nspans; const Span *const first = s;
-	Band *const b = bands + nbands;
-	int x = 0, last = 0, flat = 0;                  /* last, flat: the grey of the span before, and if all of it has it */
-	if (nspans + W > MOSTSPANS) return;
-	while (p[1].x <= PIXEL / 2) p++;
-	for (; x < W; p++) {
-		int end = (p[1].x + PIXEL / 2 - 1) >> 8, n, v = p->v, step = 0;
-		if (end > W) end = W;
-		n = end - x;
-		if (n <= 0) continue;
+	Span *s = span + nspans; const Span *const first = s; const int end = x + COLUMN;
+	Band *const b = bands + nbands, **const open = open_ + (x >> LCOLUMN);
+	int n = 0, was = 0, change = 0;                 /* the last one: its pixels, light, and what a pixel adds */
+	if (nspans + COLUMN > MOSTSPANS) return;
+	if (*open) (*open)->rows = y - ((*open)->at >> 5);
+	*open = b; b->at = y << 5 | x >> LCOLUMN;
+#define PUT() (*s++ = (u32)was << 16 & 0xffc00000 | n << SPAN | change & 0xffff)
+	for (; x < end; p++) {
+		int to = p[1].x + PIXEL / 2 - 1 >> 8, k, v = p->v, step = 0;
+		if (to > end) to = end;
+		k = to - x;
+		if (k <= 0) continue;
 		if (v != p[1].v) {
-			const float by = (float)(p[1].v - v) / (float)(p[1].x - p->x);
-			v += (int)(by * (float)(x * PIXEL + PIXEL / 2 - p->x));
-			if (n > 1) step = (int)(by * PIXEL);
+			const int by = steep(p[1].v - v, p[1].x - p->x);
+			v += by * (x * PIXEL + PIXEL / 2 - p->x) >> 14;
+			if (k > 1) step = by + 32 >> 6;
 		}
 		v += ROUND << 8; if (v > FULL) v = FULL;
-		if (step > 0 && v + step * (n - 1) > 0xffff) v = 0xffff - step * (n - 1);
-		if (flat && !step && v - last < SAME && last - v < SAME) s[-1].n += n;
-		else if (n == 1 && s != first && s[-1].n == 1) { s[-1].n = 2; s[-1].light |= v - last & 0xffff; flat = 0; }    /* any two pixels are even */
-		else { s->x = 2 * x; s->n = n; s->light = (u32)v << 16 | step & 0xffff; s++; last = v; flat = !step; }
-		x = end;
+		if (step > 0 && v + step * (k - 1) > 0xffc0) v = 0xffc0 - step * (k - 1);
+		if (n && !change && !step && v - was < SAME && was - v < SAME) n += k;
+		else if (n == 1 && k == 1) { change = v - was; n = 2; }         /* any two pixels are even */
+		else { if (n) PUT(); was = v; n = k; change = step; }
+		x = to;
 	}
-	b->y = y; b->rows = rows; b->from = nspans; b->n = s - first;
-	nbands++; nspans = s - span; COUNT(C_SPANS, b->n);
+	PUT();
+#undef PUT
+	b->from = nspans; b->n = s - first; nspans = s - span; nbands++;
+	COUNT(C_SPANS, b->n); COUNT(C_COLUMNS, 1);
 }
 /* A texture with its texel u, v (its middle) at the first pixel's middle; all in texels. light: 0 to 1. rows, n: may be off the picture */
 static void add_area(u32 tex, int size, int mode, u32 colour, float light, int x, int y, int n, int rows, float u, float v, float du, float dv)
@@ -220,12 +233,12 @@ static int fits(const Shown *s, const Texture *t)
 }
 INLINE int grey(const Shown *s) { return !((s->colour >> 8 ^ s->colour) & 0xffff); }
 /* An outline may be added to black and white, for then nothing has to be taken away from what is there. And what lies over it is white, too, or all over the picture */
-static int free_of(const Shown *s, int n)
+static int free_of(int k, int n)
 {
-	int i;
+	const Shown *const s = shown[k]; int i;
 	for (i = 0; i < n; i++) {
-		const Shown *const a = shown + i;
-		if (a != s && (a->colour != 0xffffff || a->fade < 1) && !(a->flags & ADDS) && !(a > s && all_over(a)) && meet(a, s)) return 0;
+		const Shown *const a = shown[i];
+		if (i != k && (a->colour != 0xffffff || a->fade < 1) && !(a->flags & ADDS) && !(i > k && all_over(a)) && meet(a, s)) return 0;
 	}
 	return 1;
 }
@@ -234,13 +247,13 @@ static int free_of(const Shown *s, int n)
 void engine_picture(float time, u32 at, int pitch)
 {
 	static const Shown *list[MOSTSHOWN], *over[MOSTSHOWN]; static float share[MOSTSHOWN];
-	const int n = shapes_at(time), bare = n && shape_hides(shown) && (shown->flags & BITMAP || !grey(shown));
+	const int n = shapes_at(time), bare = n && shape_hides(*shown) && ((*shown)->flags & BITMAP || !grey(*shown));
 	int i, j, nlist = 0, nover = 0;
 	at_ = at; pitch_ = pitch; nspans = nbands = nareas = 0;
 	for (i = 0; i < n; i++) {
-		const Shown *const s = shown + i; const Texture *const t = texture + s->number;
+		const Shown *const s = shown[i]; const Texture *const t = texture + s->number;
 		const int adds = s->flags & ADDS, outline = t->sizes && !(s->flags & BITMAP) && fits(s, t);
-		if (!grey(s) || s->flags & BITMAP || outline && free_of(s, n)) {
+		if (!grey(s) || s->flags & BITMAP || outline && free_of(i, n)) {
 			if (s->flags & BITMAP && s->fade < 1) {         /* what is there fades by as much */
 				if (!bare) list[nlist++] = s;
 				for (j = 0; j < nover; j++) share[j] *= 1 - s->fade;
@@ -251,7 +264,9 @@ void engine_picture(float time, u32 at, int pitch)
 		list[nlist++] = s;
 		if (!adds && s->fade < 1 && all_over(s)) for (j = 0; j < nover; j++) share[j] *= 1 - s->fade;
 	}
+	for (i = 0; i < W / COLUMN; i++) open_[i] = 0;
 	if (!bare) lines_draw(list, nlist, to_spans);
+	for (i = 0; i < W / COLUMN; i++) if (open_[i]) open_[i]->rows = H - (open_[i]->at >> 5);
 	for (i = 0; i < nover; i++) {
 		const Shown *const s = over[i]; const Texture *const t = texture + s->number; const int mode = s->fade < 1 || s->flags & ADDS ? MODE_ADD : 0;
 		if (s->flags & BITMAP) add_bitmap(s, t, mode, share[i]);
@@ -300,10 +315,11 @@ __attribute__((noinline)) int engine_run(void)
 	ML(0x50, white); ML(0x60, 5 << 16 | MODE_16BIT | MODE_CLAMP); ML(0x84, 0xffffff); ML(0x70, 0); ML(0x74, 0); ML(0x78, 0); ML(0x7c, 0);
 	for (; b != last_band; b++) {
 		const Span *const first = span + b->from, *const last = first + b->n, *s;
-		u32 row = at + b->y * pitch; int rows = b->rows;
+		u32 row = at + (b->at >> 5) * pitch + 2 * COLUMN * (b->at & 31); int rows = b->rows;
 		do {
+			u32 to = row;
 			s = first;
-			do { ML(0x54, row + s->x); ML(0x80, s->light); MW(0x5e, s->n); count(s->n, 0, 0); } while (++s != last);
+			do { const u32 l = *s; const int len = l >> SPAN & N_OF_SPAN; ML(0x54, to); ML(0x80, l); MW(0x5e, len); count(len, 0, 0); to += 2 * len; } while (++s != last);
 			row += pitch;
 		} while (--rows);
 	}

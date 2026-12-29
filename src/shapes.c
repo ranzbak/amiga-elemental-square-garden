@@ -5,42 +5,47 @@
 #define STILL .75f                      /* pixels: less than this while the shutter is open is no movement */
 #define STRAIGHT .5f                    /* and a bend that is less than this off the straight way is none */
 
-static Shown all[MOSTSHOWN];
-const Shown *shown = all;
+static const Shown *list[MOSTSHOWN];
+const Shown *const *shown = list;
 #ifdef HOST
 int counts[COUNTS];
 #endif
 const u8 *film;
 int film_pictures;
 static const u8 *uses, *shapes, *starts;
-static int nuses, next, nactive, was;
-/* the uses of this picture in drawing order, and the node of the track that each is at */
-static struct { u16 use; const u8 *node; } active[MOSTSHOWN];
+static int nuses, next, nactive, free_, was;
+/* Each use of this picture has a slot. What does not move any more stays there as it is, without a look at the file: this is most of a picture with hundreds of shapes.
+   steady: it does not move; seen: 1, 2: it hides all that is before it */
+typedef struct { Shown s; s16 steady, seen; Place at[3]; const u8 *node; } Slot;
+static Slot slot[MOSTSHOWN];
+static u16 unused[MOSTSHOWN];
+/* the uses in drawing order; end: the picture where it is not there any more */
+static struct { u16 use, end, slot; } active[MOSTSHOWN];
 
+static void none(void) { for (next = nactive = free_ = 0; nactive < MOSTSHOWN; nactive++) unused[nactive] = nactive; nactive = 0; }
 int shapes_open(const void *dat, u32 size)
 {
 	film = dat;
 	if (size < 48 || u4(film) != 0x45534753 || u2(film + 4) != 1 || u4(film + 44) != size) return 0;
 	film_pictures = u4(film + 12); shapes = film + u4(film + 20); nuses = u4(film + 24); uses = film + u4(film + 28); starts = film + u4(film + 32);
-	was = -1; next = nactive = 0;
-	return 1;
+	was = -1; none();
+	return !u2(shapes + 4);
 }
 
 static void go_to(int picture)
 {
 	int i, n;
-	if (picture < was) next = nactive = 0;
+	if (picture < was) none();
 	was = picture;
-	for (i = n = 0; i < nactive; i++) {
-		const u8 *const u = uses + 20 * active[i].use;
-		if ((int)(u2(u + 8) + u2(u + 10)) > picture) active[n++] = active[i];
-	}
+	for (i = 0; i < nactive && active[i].end > picture; i++) ;
+	for (n = i; i < nactive; i++) if (active[i].end > picture) active[n++] = active[i]; else unused[--free_] = active[i].slot;
 	for (; next < nuses; next++) {
 		const int use = u2(starts + 2 * next); const u8 *const u = uses + 20 * use;
 		if ((int)u2(u + 8) > picture) break;
 		if ((int)(u2(u + 8) + u2(u + 10)) <= picture || n == MOSTSHOWN) continue;
 		for (i = n++; i && active[i - 1].use > use; i--) active[i] = active[i - 1];
-		active[i].use = use; active[i].node = film + u4(u + 12);
+		active[i].use = use; active[i].end = u2(u + 8) + u2(u + 10); active[i].slot = unused[free_++];
+		slot[active[i].slot].node = film + u4(u + 12); slot[active[i].slot].steady = 0;
 	}
 	nactive = n;
 }
@@ -86,20 +91,28 @@ INLINE float rounded(int i)
 #endif
 	return f;
 }
-static int show(Shown *s, const u8 *use, const u8 *node, float time)
+int shape_hides(const Shown *s)
+{
+	int i;
+	if (!s->upright || s->fade < 1 || s->flags & ADDS) return 0;
+	for (i = 0; i < s->places; i++) if (s->at[i].x > .01f || s->at[i].y > .01f || s->at[i].x + s->at[i].a < W - .01f || s->at[i].y + s->at[i].d < H - .01f) return 0;
+	return 1;
+}
+/* gives if it can be seen, and 2 if it hides all */
+static int show(Shown *s, Place *at, const u8 *use, const u8 *node, float time)
 {
 	const int flags = u2(use + 2), places = flags & BENT ? 3 : flags & BLUR ? 2 : 1, values = flags & TURNS ? 6 : 4, all = places * values + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0);
 	const u8 *const after = node + 4 + 4 * all;
 	const float f = u2(node + 2) ? (time - u2(node)) / u2(node + 2) : 0;
 	float v[20], *p = v;
 	int i, j;
-	s->number = u2(use); s->shape = shapes + 8 * s->number; s->flags = flags; s->colour = u4(use + 4);
+	s->number = u2(use); s->at = at; s->flags = flags; s->colour = u4(use + 4);
 	node += 4;
 	if (f > 0) for (i = 0; i < all; i++) { const int a = u4(node + 4 * i), b = u4(after + 4 + 4 * i); v[i] = rounded(a) + rounded(b - a) * f; }
 	else for (i = 0; i < all; i++) v[i] = rounded(u4(node + 4 * i));
-	s->upright = !u2(s->shape + 4) || flags & BITMAP;
+	s->upright = flags & BITMAP || !s->number;
 	for (i = 0; i < places; i++) {
-		Place *const q = s->at + i;
+		Place *const q = at + i;
 		for (j = 0; j < values; j++) ((float *)q)[j] = p[j] * (SCALE / 65536);
 		p += values;
 		if (values == 4) q->b = q->c = 0;
@@ -107,15 +120,15 @@ static int show(Shown *s, const u8 *use, const u8 *node, float time)
 	s->bend = flags & BENT ? *p++ * (1 / 65536.f) : 1; s->fade = flags & FADES ? *p * (1 / 65536.f) : 1; if (s->fade > .998f) s->fade = 1;
 	s->places = places;
 	if (places == 3) {
-		const Place *const a = s->at, *const c = a + 2; const float g = s->bend, h = 1 - g;
+		const Place *const a = at, *const c = a + 2; const float g = s->bend, h = 1 - g;
 		Place m; m.x = a->x * h + c->x * g; m.y = a->y * h + c->y * g; m.a = a->a * h + c->a * g; m.b = a->b * h + c->b * g; m.c = a->c * h + c->c * g; m.d = a->d * h + c->d * g;
-		if (far_(&m, a + 1) < STRAIGHT) { s->at[1] = s->at[2]; s->places = 2; s->bend = 1; }
+		if (far_(&m, a + 1) < STRAIGHT) { at[1] = at[2]; s->places = 2; s->bend = 1; }
 	}
-	if (s->places == 2 && far_(s->at, s->at + 1) < STILL) {         /* in the middle of its way */
-		for (j = 0; j < 6; j++) ((float *)s->at)[j] = (((float *)s->at)[j] + ((float *)(s->at + 1))[j]) * .5f;
+	if (s->places == 2 && far_(at, at + 1) < STILL) {         /* in the middle of its way */
+		for (j = 0; j < 6; j++) ((float *)at)[j] = (((float *)at)[j] + ((float *)(at + 1))[j]) * .5f;
 		s->places = 1;
 	}
-	if (s->upright && !(flags & UPRIGHT)) s->upright = stand_up(s->at, s->places);
+	if (s->upright && !(flags & UPRIGHT)) s->upright = stand_up(at, s->places);
 	s->x0 = s->y0 = 1e9f; s->x1 = s->y1 = -1e9f;
 	for (i = 0; i < s->places; i++) {
 		const Place *const q = s->at + i;
@@ -126,33 +139,28 @@ static int show(Shown *s, const u8 *use, const u8 *node, float time)
 		if (y0 < s->y0) s->y0 = y0;
 		if (y1 > s->y1) s->y1 = y1;
 	}
+	if (shape_hides(s)) return 2;
 	return s->x1 > 0 && s->x0 < W && s->y1 > 0 && s->y0 < H && s->x1 - s->x0 > .01f && s->y1 - s->y0 > .01f && s->fade > .002f;
 }
-int shape_hides(const Shown *s)
-{
-	int i;
-	if (!s->upright || s->fade < 1 || s->flags & ADDS) return 0;
-	for (i = 0; i < s->places; i++) if (s->at[i].x > .01f || s->at[i].y > .01f || s->at[i].x + s->at[i].a < W - .01f || s->at[i].y + s->at[i].d < H - .01f) return 0;
-	return 1;
-}
-
 int shapes_at(float time)
 {
 	const int picture = time < 0 ? 0 : time < film_pictures ? (int)time : film_pictures - 1;
-	int i; Shown *to = all;
-	shown = all;
+	int i, n = 0;
 	if (picture != was) go_to(picture);
+	shown = list;
 	for (i = 0; i < nactive; i++) {
-		const u8 *const use = uses + 20 * active[i].use, *node = active[i].node;
-		const int flags = u2(use + 2), size = 4 + 4 * ((flags & BENT ? 3 : flags & BLUR ? 2 : 1) * (flags & TURNS ? 6 : 4) + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0));
-		while (u2(node + 2) && (int)(u2(node) + u2(node + 2)) <= picture) node += size;
-		active[i].node = node;
-		if (!show(to, use, node, time)) continue;
-		if (shape_hides(to)) shown = to;
-		to++;
+		Slot *const a = slot + active[i].slot;
+		if (!a->steady) {
+			const u8 *const use = uses + 20 * active[i].use, *node = a->node;
+			const int flags = u2(use + 2), size = 4 + 4 * ((flags & BENT ? 3 : flags & BLUR ? 2 : 1) * (flags & TURNS ? 6 : 4) + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0));
+			while (u2(node + 2) && (int)(u2(node) + u2(node + 2)) <= picture) node += size;
+			a->node = node; a->steady = !u2(node + 2); a->seen = show(&a->s, a->at, use, node, time);
+		}
+		if (a->seen == 2) shown = list + n;
+		if (a->seen) list[n++] = &a->s;
 	}
 	COUNT(C_SHAPES, nactive);
-	return to - shown;
+	return list + n - shown;
 }
 
 int shape_moves(int number, float *w, float *h, float *dx, float *dy)

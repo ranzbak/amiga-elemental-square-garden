@@ -23,16 +23,17 @@ INLINE u32 u4(const u8 *p) { return u2(p) << 16 | u2(p + 2); }
 /* Where a shape is: its point (u, v) of 0..1 is at x + a * u + c * v, y + b * u + d * v, in pixels of the picture */
 typedef struct { float x, y, a, d, b, c; } Place;
 typedef struct {
-	const u8 *shape;                /* in the file: its offset, contours, points */
+	const Place *at;                /* where it is when the shutter opens, bends and closes: one place if it does not move */
 	int number, flags;              /* of the shape; the use's */
 	u32 colour;
-	int upright;                    /* a square or a bitmap that stands upright at all its places, a and d not negative */
-	int places;                     /* where it is when the shutter opens, bends and closes: 1 if it does not move */
+	s16 places, upright;            /* upright: a square or a bitmap that stands upright at all its places, a and d not negative */
 	float bend, fade;               /* with 3 places: the part of the time before the second one; opacity */
-	Place at[3];
 	float x0, x1, y0, y1;           /* the box around all of them */
 } Shown;
-extern const Shown *shown;              /* what can be seen, back to front */
+/* a shape in the file: its offset, contours, points. The first one is the square, all others that are no bitmaps are outlines */
+#define SHAPE(s) (film + u4(film + 20) + 8 * (s)->number)
+#define OUTLINED(s) (s)->number
+extern const Shown *const *shown;       /* what can be seen, back to front */
 
 extern const u8 *film;                  /* squares.dat */
 extern int film_pictures;
@@ -43,7 +44,7 @@ int shape_hides(const Shown *s);        /* nothing under it can be seen */
 int shape_moves(int number, float *w, float *h, float *dx, float *dy);
 
 #ifdef HOST                             /* what a picture asks of the CPU: tools/costs.py makes clocks of it */
-enum { C_ROWS, C_LAYS, C_RAMPS, C_POINTS, C_MOVED, C_SPANS, C_EDGES, C_LOOKS, C_SHAPES, C_AREAS, COUNTS };
+enum { C_ROWS, C_LAYS, C_RAMPS, C_COLUMNS, C_WORK, C_SPANS, C_EDGES, C_LOOKS, C_SHAPES, C_AREAS, COUNTS };
 extern int counts[COUNTS];
 #define COUNT(what, n) (counts[what] += (n))
 #else

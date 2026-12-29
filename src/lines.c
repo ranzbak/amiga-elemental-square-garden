@@ -4,119 +4,144 @@
 enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define COPY_WAY 5.f                    /* pixels that an outline moves from one of its copies to the next */
 #define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next */
-enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, MOSTLOOKS = 8, MOSTTURNED = 1024 };
+enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, WORK = 1 << 30, MOSTLOOKS = 8, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
 
 /* A shape along a line: each ramp adds h from x0 to x1, and the sum is how much it covers there, of ONE */
 typedef struct { int x0, x1, h; } Ramp;
 typedef struct { int x; int c; } Cover;
-/* an edge of an outline: rows y0 to y1, x at y0 and what a row adds; its share of the cover, and how far it is swept along a row */
-typedef struct { float y0, y1, x, step, h, wide; int owner, next; } Edge;
-/* a turned square at a moment: its two sides from corner to corner, down; at: which part of a side the row is in; share: of the time from the look before to this one */
-typedef struct { float y[4], x[4], step[3]; int at, last; } Side;
-typedef struct { Side side[2]; float share, x[2]; } Look;
+/* An edge of an outline: rows y0 to y1, in FINE steps; its share of the cover, and half of how far it is swept along a row. now, by: as a Side's. Small, for there are thousands */
+typedef struct { s16 next, owner, still, moves; int now, by, h, wide, y0, y1; } Edge;
+/* A turned square at a moment: its corners round from the topmost one, bottom is the lowest one. Its sides go down from corner to corner, one this way round and one the other. at: the corner before the
+   row; now: where the side is at the row's top, and then by more a row for so many rows. whole: its share of the time from the look before, of ONE; still to moves: it is as high as the row is */
+typedef struct { float x[4], y[4]; int now[2], by[2], whole; s16 rows[2], still, moves; signed char bottom, at[2]; } Look;
 typedef struct { float x, y, mx, my; } Corner;           /* and its way */
-/* a shape's rows, end is not one of them; from still to moves they are all the same, and in cover */
-typedef struct { int still, moves, end, next, edges, look, looks, points; Cover cover[8]; } Track;
+/* How a shape covers a row, from row to row. x: where that begins, is even (of c), is not any more, and ends; cover: its points, if it is not only that; due: the row where it has to be worked out again.
+   From still to moves it stays the same, else for so many rows at a time as each says; end is not one of them. Kept to 64 bytes, for all that is looked at has to stay in the cache */
+enum { PLAIN, SWEPT, TURNED, OUTLINE };
+typedef struct { int x[4], c; const Cover *cover; s16 points, due, still, moves, end, next, each, looks, first; u16 grey; u8 adds, kind; const Shown *shape; Cover *own; } Track;
 
 static Track track[MOSTSHOWN];
 static Edge edge[MOSTEDGES];
 static Look look[MOSTTURNED];
-static int nlooks, nedges, first_shape[H], first_edge[H];
+static int nlooks, nedges; static s16 first_shape[H + 1], first_edge[H + 1];
 static u8 mark[H + 1];
-static Point line[MOSTPOINTS], made[MOSTPOINTS];
+static Point parts[2][MOSTPOINTS + 64];                /* 64: their beginnings do not take each other's places in the cache */
 static Ramp ramp[MOSTRAMPS];
-static int nramps, nline;
-static Cover cover[2 * MOSTRAMPS + 4];
+static int nramps;
+static Cover covers[MOSTCOVERS]; static int ncovers;
+static u32 dirty;                                       /* the columns that are not as in the row before */
 
 INLINE float mix(float a, float b, float f) { return a + (b - a) * f; }
 /* what is whole but for rounding is whole: nothing below it is looked at then */
 INLINE int whole(int c) { return c < 0 ? 0 : c > ONE - 256 ? ONE : c; }
-INLINE int row(int y) { return y < 0 ? 0 : y > H ? H : y; }
+INLINE int within(int y) { return y < 0 ? 0 : y > H ? H : y; }
 
 /* ------------------------------------------------------------------ what covers a row */
-static void add_ramp(float a, float b, int h)
+/* FINE steps a pixel; no further out than where it does not matter any more */
+INLINE int fine(float x) { return (int)(least(most(x, -100000), 100000) * FINE); }
+/* its middle and how far it goes to both sides, in FINE steps. An edge is a pixel wide at least */
+INLINE void add_ramp(int middle, int half, int h)
 {
 	Ramp *const r = ramp + nramps;
-	const int m = (int)((a + b) * (PIXEL / 2)); int half = (int)(__builtin_fabsf(b - a) * (PIXEL / 2));
-	if (half < PIXEL / 2) half = PIXEL / 2;
+	if (half < FINE / 2) half = FINE / 2;
 	if (nramps == MOSTRAMPS || !h) return;
 	COUNT(C_RAMPS, 1);
-	r->x0 = m - half; r->x1 = m + half; r->h = h; nramps++;
+	r->x0 = (middle - half) / (FINE / PIXEL); r->x1 = (middle + half) / (FINE / PIXEL); r->h = h; nramps++;
 }
-/* An upright square on its way from p to q: this row is in it from one moment to another, and meanwhile its sides move on */
-static void sweep(const Place *p, const Place *q, int y, float h)
+static void ramp_from(float a, float b, int h) { const int i = fine(a), j = fine(b); add_ramp(i + j >> 1, (j > i ? j - i : i - j) >> 1, h); }
+/* An upright square on its way from p to q: these rows are in it from one moment to another, and meanwhile its sides move on */
+static void sweep(const Place *p, const Place *q, int y, int rows, float h)
 {
-	const float t0 = p->y, t1 = q->y, b0 = t0 + p->d, b1 = t1 + q->d, dt = t1 - t0, db = b1 - b0;
+	const float t0 = p->y, t1 = q->y, b0 = t0 + p->d, b1 = t1 + q->d, dt = t1 - t0, db = b1 - b0, end = y + rows, middle = (y + end) * .5f, top = (t0 + t1) * .5f, bottom = (b0 + b1) * .5f;
 	const int still_top = __builtin_fabsf(dt) < 1, still_bottom = __builtin_fabsf(db) < 1;
 	float from = 0, to = 1;
-	if (still_top && still_bottom) h *= least(y + 1, (b0 + b1) * .5f) - most(y, (t0 + t1) * .5f);
-	else {
-		const float middle = y + .5f;
-		if (still_top) h *= least(1, y + 1 - (t0 + t1) * .5f);
-		else { const float t = (middle - t0) / dt; if (dt > 0) to = least(to, t); else from = most(from, t); }
-		if (still_bottom) h *= least(1, (b0 + b1) * .5f - y);
-		else { const float t = (middle - b0) / db; if (db > 0) from = most(from, t); else to = least(to, t); }
-		h *= to - from;
-		if (to <= from) return;
-	}
-	if (h < 1) return;
-	add_ramp(mix(p->x, q->x, from), mix(p->x, q->x, to), (int)h);
-	add_ramp(mix(p->x + p->a, q->x + q->a, from), mix(p->x + p->a, q->x + q->a, to), -(int)h);
+	if (still_top) { if (top > y) h *= (end - top) / rows; }
+	else { const float t = (middle - t0) / dt; if (dt > 0) to = least(to, t); else from = most(from, t); }
+	if (still_bottom) { if (bottom < end) h *= (bottom - most(y, still_top ? top : 0)) / (end - most(y, still_top ? top : 0)); }
+	else { const float t = (middle - b0) / db; if (db > 0) from = most(from, t); else to = least(to, t); }
+	h *= to - from;
+	if (to <= from || h < 1) return;
+	ramp_from(mix(p->x, q->x, from), mix(p->x, q->x, to), (int)h);
+	ramp_from(mix(p->x + p->a, q->x + q->a, from), mix(p->x + p->a, q->x + q->a, to), -(int)h);
 }
 /* the edges of an outline that this row meets */
 static void cross(Track *t, int y)
 {
-	int *at = &t->edges, i, left = 0, sum = 0;
+	int i, left = 0, sum = 0; s16 *before = 0, *at = &t->first;
 	while ((i = *at) >= 0) {
-		const Edge *const e = edge + i;
-		const float ya = most(y, e->y0), yb = least(y + 1, e->y1);
-		float a, b, half;
-		int h;
-		if (yb <= ya) { *at = e->next; continue; }
-		at = &edge[i].next;
-		h = (int)((yb - ya) * e->h);
-		a = e->x + (ya - e->y0) * e->step; b = e->x + (yb - e->y0) * e->step;
-		half = __builtin_fabsf(b - a);
-		if (e->wide > half) { const float m = (a + b) * .5f; half = e->wide * .5f; a = m - half; b = m + half; }
-		if (most(a, b) < -1) left += h; else if (least(a, b) < W + 1) { add_ramp(a, b, h); sum += h; }
-	}
-	if (left) add_ramp(-2, -1, left);
-	if (sum + left) add_ramp(W + 2, W + 3, -(sum + left));
-}
-static float side_at(Side *s, float y)
-{
-	int i = s->at;
-	if (y <= s->y[0]) return s->x[0];
-	while (y > s->y[i + 1]) if (++i == s->last) { s->at = i - 1; return s->x[i]; }
-	s->at = i;
-	return s->x[i] + (y - s->y[i]) * s->step[i];
-}
-/* A turned square: where its sides are in this row at each look, and from one look to the next they move on evenly */
-static void turned(Look *l, int n, int y, float h)
-{
-	float was[2] = { 0, 0 }, half_was[2] = { 0, 0 }, high_was = 0; int i, k;
-	for (i = 0; i < n; i++, l++) {
-		const float top = l->side[0].y[0], bottom = l->side[0].y[l->side[0].last]; float high = least(y + 1, bottom) - most(y, top), weight;
-		if (high < 0) high = 0;
-		weight = i ? l->share * h * (high + high_was) * .5f : h * high;
-		for (k = 0; k < 2; k++) {
-			const float a = l->x[k], b = side_at(l->side + k, y + 1), middle = (a + b) * .5f, half = __builtin_fabsf(b - a) * .5f;
-			l->x[k] = b;
-			if (n == 1) add_ramp(a, b, (int)(k ? -weight : weight));
-			else if (i) {
-				const float wide = most(half, half_was[k]);
-				if (__builtin_fabsf(middle - was[k]) >= 2 * wide) add_ramp(was[k], middle, (int)(k ? -weight : weight));
-				else { const float m = (middle + was[k]) * .5f; add_ramp(m - wide, m + wide, (int)(k ? -weight : weight)); }
-			}
-			was[k] = middle; half_was[k] = half;
+		Edge *const e = edge + i;
+		int a = e->now, b, h = e->h, half;
+		if (y >= e->still && y < e->moves) b = a + e->by;
+		else {
+			const int from = y * FINE > e->y0 ? y * FINE : e->y0, to = (y + 1) * FINE < e->y1 ? (y + 1) * FINE : e->y1;
+			if (to <= from) { *at = e->next; continue; }
+			h = h * (to - from) / FINE; b = a + (int)((float)e->by * (float)(to - from) * (1.f / FINE));
 		}
-		high_was = high;
+		e->now = b;
+		if (before && b < edge[*before].now) { edge[*before].next = e->next; e->next = *before; *before = i; at = &edge[e->next].next; before = &e->next; }        /* they stay in order */
+		else { before = at; at = &e->next; }
+		half = (b > a ? b - a : a - b) >> 1; if (half < e->wide) half = e->wide;
+		a = a + b >> 1;
+		if (a + half < -FINE) left += h; else if (a - half < (W + 1) * FINE) { add_ramp(a, half, h); sum += h; }
 	}
+	if (left) add_ramp(-3 * FINE / 2, FINE / 2, left);
+	if (sum + left) add_ramp(W * FINE + 5 * FINE / 2, FINE / 2, -(sum + left));
+}
+/* where a side is at the top of row y, that is not one after the row before */
+static __attribute__((noinline)) int side_at(Look *l, int k, int y)
+{
+	const int last = k ? 4 - l->bottom : l->bottom; int i = l->at[k];
+#define CORNER(i) (k ? 4 - (i) & 3 : (i))
+	l->by[k] = 0;
+	if (y <= l->y[0]) { l->rows[k] = down(least(l->y[0], H + 1)) - y; return l->now[k] = fine(l->x[0]); }
+	while (y > l->y[CORNER(i + 1)]) if (++i == last) { l->at[k] = i - 1; l->rows[k] = 2 * H; return l->now[k] = fine(l->x[l->bottom]); }
+	l->at[k] = i;
+	{
+		const int from = CORNER(i), to = CORNER(i + 1); const float high = l->y[to] - l->y[from], step = high > .001f ? (l->x[to] - l->x[from]) / high : 0;
+		l->by[k] = fine(step); l->rows[k] = down(least(l->y[to], H + 1)) - y;
+		return l->now[k] = fine(l->x[from] + (y - l->y[from]) * step);
+	}
+}
+/* A turned square: where its sides are in this row at each look, and from one look to the next they move on evenly. If a side goes one way, and the other side is not met, these places are the
+   points of the cover; gives how many, or 0: they are ramps then */
+static int turned(Look *l, int n, int y, int rows, Cover *to)
+{
+	static int at[2][2 * MOSTLOOKS + 1], sums[2 * MOSTLOOKS + 1];
+	int sum = 0, right = 1, left = 1;
+	int was[2] = { 0, 0 }, half_was[2] = { 0, 0 }, i, k; const Look *before = l;
+	for (i = 0; i < n; i++, before = l++) {
+		int weight = l->whole;
+		if (y < l->still || y + rows > l->moves || y < before->still || y + rows > before->moves) {
+			float high = most(0, least(y + rows, l->y[(int)l->bottom]) - most(y, l->y[0]));
+			if (i) high = (high + most(0, least(y + rows, before->y[(int)before->bottom]) - most(y, before->y[0]))) * .5f;
+			weight = (int)(weight * high) / rows;
+		}
+		for (k = 0; k < 2; k++) {
+			const int a = l->now[k], b = (l->rows[k] -= rows) >= 0 ? (l->now[k] += l->by[k] * rows) : side_at(l, k, y + rows), middle = a + b >> 1, half = (b > a ? b - a : a - b) >> 1;
+			if (n == 1) add_ramp(middle, half, k ? -weight : weight);
+			else if (i) {
+				const int wide = half > half_was[k] ? half : half_was[k], way = middle > was[k] ? middle - was[k] : was[k] - middle;
+				add_ramp(middle + was[k] >> 1, way >= 2 * wide ? way >> 1 : wide, k ? -weight : weight);
+				if (way < 2 * wide || way < FINE) right = left = 0; else if (middle > was[k]) left = 0; else right = 0;
+			}
+			was[k] = middle; half_was[k] = half; at[k][i] = middle / (FINE / PIXEL);
+		}
+		if (i) sum += weight;
+		sums[i] = sum;
+	}
+	if (sum && (right ? at[0][n - 1] <= at[1][0] : left && at[0][0] <= at[1][n - 1])) {
+		for (k = 0; k < 2; k++) for (i = 0; i < n; i++, to++) {
+			const int j = right ? i : n - 1 - i;
+			to->x = at[k][j]; to->c = whole(k == left ? sums[j] : sum - sums[j]);
+		}
+		return 2 * n;
+	}
+	return 0;
 }
 /* the ramps, summed up from left to right */
 static int sum_up(Cover *to)
 {
-	static struct { int x; float slope; } turn[2 * MOSTRAMPS];
+	static struct { int x, slope; } turn[2 * MOSTRAMPS];
 	Cover *const was = to;
 	int i, j, c = 0;
 	if (nramps == 2) {              /* a side and the other */
@@ -133,9 +158,9 @@ static int sum_up(Cover *to)
 		to->x = ramp[i].x0; to->c = whole(c); to++;
 		sum = c;
 		if (j > i + 1) {        /* some run at once: how steep it is changes at both ends of each */
-			float at = c, slope = 0; int x = ramp[i].x0;
+			int at = c << 12, slope = 0, x = ramp[i].x0;
 			for (; i < j; i++) {
-				const float s = (float)ramp[i].h / (ramp[i].x1 - ramp[i].x0);
+				const int s = (ramp[i].h << 12) / (ramp[i].x1 - ramp[i].x0);
 				int m;
 				sum += ramp[i].h;
 				for (m = 0; m < 2; m++) {
@@ -146,7 +171,7 @@ static int sum_up(Cover *to)
 			}
 			for (k = 0; k < n; k++) {
 				at += slope * (turn[k].x - x); slope += turn[k].slope;
-				if (turn[k].x > x && turn[k].x < end) { to->x = turn[k].x; to->c = whole((int)at); to++; }
+				if (turn[k].x > x && turn[k].x < end) { to->x = turn[k].x; to->c = whole(at >> 12); to++; }
 				x = turn[k].x;
 			}
 		} else { sum += ramp[i].h; i++; }
@@ -157,54 +182,43 @@ static int sum_up(Cover *to)
 }
 
 /* ------------------------------------------------------------------ over what is there */
-static void lay(const Cover *s, int m, int grey, int adds)
+INLINE int cover_at(const Cover *s, int x) { return between(s->c, s[1].c, s[1].x - s->x, x - s->x); }
+/* three points in a row of the same grey are two */
+#define PUT(X, V) do { const int x_ = X, v_ = V; if (o[-1].v == v_ && o[-2].v == v_) o[-1].x = x_; else { o->x = x_; o->v = v_; o++; } } while (0)
+/* a shape over the part of a line at p, that is from a to b: gives the end of the new one at o */
+static Point *lay(const Point *p, Point *o, const Cover *s, const Cover *last, int a, int b, int grey, int adds)
 {
-	Point *o = made;
-	int i = 0, j, k, n, high = nline - 1;
-	while (high - i > 1) { const int middle = (i + high) >> 1; if (line[middle].x <= s->x) i = middle; else high = middle; }
-	j = i;
-#define PUT(X, V, C) do { \
-	const u32 c_ = C, v_ = V; const int x_ = X; \
-	int g_ = adds ? v_ + (grey * c_ >> 16) : (v_ * (ONE - c_) >> 16) + (grey * c_ >> 16); \
-	if (g_ > FULL) g_ = FULL; \
-	if (o - made > 1 && o[-1].v == g_ && o[-2].v == g_) o[-1].x = x_; else { o->x = x_; o->v = g_; o++; } } while (0)
-	for (k = 0; k < m; k++) {
-		const int x = s[k].x, c = s[k].c;
-		while (line[j + 1].x <= x) j++;
-		PUT(x, grey_at(line + j, x), c);
-		if (k == m - 1) break;
-		if (c == ONE && s[k + 1].c == ONE && !adds) continue;
-		for (; line[j + 1].x < s[k + 1].x; j++) PUT(line[j + 1].x, line[j + 1].v, c == s[k + 1].c ? c : c + (int)((float)(s[k + 1].c - c) * (float)(line[j + 1].x - x) / (float)(s[k + 1].x - x)));
+	int x, c;
+#define OVER(V, C) ({ const u32 c__ = C, v__ = V; const int g_ = adds ? v__ + (grey * c__ >> 16) : (v__ * (ONE - c__) >> 16) + (grey * c__ >> 16); g_ > FULL ? FULL : g_; })
+	COUNT(C_LAYS, 1);
+	while (s[1].x <= a) s++;
+	if (s->x <= a) { x = a; c = cover_at(s, a); }
+	else for (x = s->x, c = 0; p->x < x; p++) PUT(p->x, p->v);
+	if (p->x > x) p--;
+	for (;; s++) {
+		int to, end;
+		while (p[1].x <= x) p++;
+		PUT(x, OVER(grey_at(p, x), c));
+		if (x == b || s + 1 == last) break;
+		to = s[1].x; end = s[1].c;
+		if (to > b) { to = b; end = cover_at(s, b); }
+		if (c != ONE || end != ONE || adds) for (; p[1].x < to; p++) PUT(p[1].x, OVER(p[1].v, c == end ? c : cover_at(s, p[1].x)));
+		x = to; c = end;
 	}
-	COUNT(C_LAYS, 1); COUNT(C_POINTS, o - made); COUNT(C_MOVED, nline - j - 1);
-	/* made takes the place of the points i + 1 to j */
-	n = o - made; k = n - (j - i);
-	if (nline + k > MOSTPOINTS) return;
-	if (k > 0) { Point *p = line + nline; const Point *const q = line + j + 1; while (p-- != q) p[k] = p[0]; }
-	else if (k < 0) { Point *p = line + j + 1; const Point *const q = line + nline; for (; p != q; p++) p[k] = p[0]; }
-	nline += k;
-	for (j = 0; j < n; j++) line[i + 1 + j] = made[j];
+	while (p[1].x <= b) { p++; PUT(p->x, p->v); }
+	return o;
 }
-
 /* ------------------------------------------------------------------ a picture */
 static void add_look(const Place *p, const Place *q, float f, float share, int row)
 {
 	const float x = mix(p->x, q->x, f), y = mix(p->y, q->y, f), a = mix(p->a, q->a, f), b = mix(p->b, q->b, f), c = mix(p->c, q->c, f), d = mix(p->d, q->d, f);
 	const float X[4] = { x, x + a, x + a + c, x + c }, Y[4] = { y, y + b, y + b + d, y + d };
-	Look *const l = look + nlooks++; int i, k, top = 0, bottom = 0, other;
-	for (i = 1; i < 4; i++) { if (Y[i] < Y[top]) top = i; if (Y[i] > Y[bottom]) bottom = i; }
-	other = a * d - b * c > 0;                      /* round from corner to corner is down its right side first */
-	for (k = 0; k < 2; k++) {
-		Side *const s = l->side + (k ^ other);
-		for (i = 0, s->y[0] = Y[top], s->x[0] = X[top]; (top + (k ? -i : i) & 3) != bottom; ) {
-			int at; float high;
-			i++; at = top + (k ? -i : i) & 3; s->x[i] = X[at]; s->y[i] = Y[at]; high = s->y[i] - s->y[i - 1];
-			s->step[i - 1] = high > .001f ? (s->x[i] - s->x[i - 1]) / high : 0;
-		}
-		s->last = i; s->at = 0;
-	}
-	l->share = share;
-	for (k = 0; k < 2; k++) l->x[k] = side_at(l->side + k, row);
+	Look *const l = look + nlooks++; int i, k, top = 0;
+	const int right = a * d - b * c > 0 ? 3 : 1;            /* round from corner to corner is down its right side first */
+	for (i = 1; i < 4; i++) if (Y[i] < Y[top]) top = i;
+	for (i = k = 0; i < 4; i++) { const int j = top + i * right & 3; l->x[i] = X[j]; l->y[i] = Y[j]; if (l->y[i] > l->y[k]) k = i; }
+	l->bottom = k; l->whole = (int)(share * ONE); l->still = within(up(l->y[0])); l->moves = within(down(l->y[k]));
+	for (k = 0; k < 2; k++) { l->at[k] = 0; side_at(l, k, row); }
 }
 /* the furthest that a corner goes */
 static float way_of(const Place *p, const Place *q)
@@ -216,21 +230,21 @@ static float way_of(const Place *p, const Place *q)
 static void add_looks(const Shown *s, Track *t, int row)
 {
 	int i, k;
-	t->look = nlooks; t->looks = 0;
+	t->first = nlooks; t->looks = 0;
 	if (nlooks + 1 + 2 * MOSTLOOKS > MOSTTURNED) return;
-	add_look(s->at, s->at, 0, 0, row);
+	add_look(s->at, s->at, 0, s->fade, row);
 	for (i = 0; i + 1 < s->places; i++) {
 		const Place *const p = s->at + i; const float way = way_of(p, p + 1); const int n = way > LOOK_WAY * MOSTLOOKS ? MOSTLOOKS : up(way / LOOK_WAY + .01f);
-		for (k = 1; k <= n; k++) add_look(p, p + 1, (float)k / n, (i ? 1 - s->bend : s->bend) / n, row);
+		for (k = 1; k <= n; k++) add_look(p, p + 1, (float)k / n, (i ? 1 - s->bend : s->bend) * s->fade / n, row);
 	}
-	t->looks = nlooks - t->look;
+	t->looks = nlooks - t->first;
 }
 static void add_edges(const Shown *s, int owner, const Place *p, const Place *q, float share)
 {
 	const float mx = q->x - p->x, my = q->y - p->y, ma = q->a - p->a, mb = q->b - p->b, mc = q->c - p->c, md = q->d - p->d;
 	const float way = way_of(p, q);
-	const int contours = u2(s->shape + 4), copies = way < COPY_WAY ? 1 : way > COPY_WAY * MOSTCOPIES ? MOSTCOPIES : up(way / COPY_WAY);
-	const u8 *const counts = film + u4(s->shape); const float spread = way / copies + 2;
+	const int contours = u2(SHAPE(s) + 4), copies = way < COPY_WAY ? 1 : way > COPY_WAY * MOSTCOPIES ? MOSTCOPIES : up(way / COPY_WAY);
+	const u8 *const counts = film + u4(SHAPE(s)); const float spread = way / copies + 2;
 	static Corner corner[MOSTCORNERS];
 	int k, c, i;
 	for (k = 0; k < copies; k++) {
@@ -251,70 +265,146 @@ static void add_edges(const Shown *s, int owner, const Place *p, const Place *q,
 			if (right < -spread || left > W + spread || bottom <= 0 || top >= H) continue;          /* beside the picture both of its sides are, too */
 			for (i = 0; i < n; i++) {
 				const Corner *a = corner + (i ? i : n) - 1, *b = corner + i;
-				const float share_ = a->y < b->y ? -h : h; Edge *const e = edge + nedges; int first;
+				const float share_ = a->y < b->y ? -h : h; Edge *const e = edge + nedges; int first; float step;
 				if (a->y > b->y) { const Corner *const t = a; a = b; b = t; }
 				if (b->y - a->y < .001f || b->y <= 0 || a->y >= H || a->x > W + spread && b->x > W + spread || nedges == MOSTEDGES) continue;
-				e->y0 = a->y; e->y1 = b->y; e->x = a->x; e->step = (b->x - a->x) / (b->y - a->y); e->h = share_; e->owner = owner;
-				e->wide = way < 1 ? 0 : __builtin_fabsf((a->mx + b->mx) - e->step * (a->my + b->my)) * .5f * by;
-				first = row(down(e->y0)); e->next = first_edge[first]; first_edge[first] = nedges++;
+				step = (b->x - a->x) / (b->y - a->y);
+				e->y0 = fine(a->y); e->y1 = fine(b->y); e->h = (int)share_; e->owner = owner; e->by = fine(step); e->still = within(up(a->y)); e->moves = within(down(b->y));
+				e->wide = way < 1 ? 0 : fine(__builtin_fabsf((a->mx + b->mx) - step * (a->my + b->my)) * .25f * by);
+				e->now = fine(a->x + (most(a->y, 0) - a->y) * step);
+				first = within(down(a->y)); e->next = first_edge[first]; first_edge[first] = nedges++;
 			}
 		}
 	}
 }
 
-void lines_draw(const Shown *const *s, int n, void (*band)(const Point *p, int y, int rows))
+/* ------------------------------------------------------------------ from one row to the next */
+static void changes(int a, int b)
 {
-	static u16 active[MOSTSHOWN];
-	int i, j, y, nactive = 0;
+	enum { L = LCOLUMN + 8 };
+	if (b > 0 && a < W * PIXEL) dirty |= (b >= W * PIXEL ? -1u << W / COLUMN : -2u << (b - 1 >> L)) ^ (a <= 0 ? -1u : -1u << (a >> L));
+}
+/* how a shape covers row y; what is not as in the row before, changes */
+static void covers_row(Track *t, int y)
+{
+	const Shown *const a = t->shape; int x[4] = { 0, 0, 0, 0 }, c = -1, m = 0, rows; Cover *now = t->own;
+	if (y >= t->still && y < t->moves) { rows = 1; t->due = t->moves; }
+	else { t->due = y + t->each; if (y < t->still && t->due > t->still) t->due = t->still; if (t->due > t->end) t->due = t->end; rows = t->due - y; }
+	if (t->kind == PLAIN) {
+		const Place *const p = a->at; float h = a->fade * ONE;
+		if (t->due != t->moves) h *= least(y + 1, p->y + p->d) - most(y, p->y);
+		if (!t->points) {
+			const int left = (int)(p->x * PIXEL), right = (int)((p->x + p->a) * PIXEL);
+			t->x[0] = left - PIXEL / 2; t->x[1] = left + PIXEL / 2; t->x[2] = right - PIXEL / 2; t->x[3] = right + PIXEL / 2; t->points = 4; t->cover = 0;
+			if (p->a < 1) { const int i = t->x[1]; t->x[1] = t->x[2]; t->x[2] = i; }
+		}
+		if (p->a < 1) h *= p->a;
+		t->c = whole((int)h);
+		changes(t->x[0], t->x[3]);
+		return;
+	}
+	nramps = 0;
+	if (t->kind == SWEPT) {
+		const float h = a->fade * ONE;
+		sweep(a->at, a->at + 1, y, rows, a->places == 3 ? h * a->bend : h); if (a->places == 3) sweep(a->at + 1, a->at + 2, y, rows, h * (1 - a->bend));
+	} else if (t->kind == TURNED) m = turned(look + t->first, t->looks, y, rows, now);
+	else { cross(t, y); now = covers + ncovers; if (ncovers + 4 * nramps > MOSTCOVERS) nramps = 0; }
+	if (nramps && !m) { m = sum_up(now); if (now != t->own) ncovers += m; }
+	if (m) {
+		x[0] = now[0].x; x[3] = now[m - 1].x;
+		if (m == 4 && now[1].c == now[2].c) { c = now[1].c; x[1] = now[1].x; x[2] = now[2].x; now = 0; }
+	}
+	if (m && t->points && c >= 0 && c == t->c) {
+		if (x[0] != t->x[0] || x[1] != t->x[1]) changes(x[0] < t->x[0] ? x[0] : t->x[0], x[1] > t->x[1] ? x[1] : t->x[1]);
+		if (x[2] != t->x[2] || x[3] != t->x[3]) changes(x[2] < t->x[2] ? x[2] : t->x[2], x[3] > t->x[3] ? x[3] : t->x[3]);
+	} else {
+		if (t->points) changes(t->x[0], t->x[3]);
+		if (m) changes(x[0], x[3]);
+	}
+	t->cover = now; t->points = m; t->c = c; t->x[0] = x[0]; t->x[1] = x[1]; t->x[2] = x[2]; t->x[3] = x[3];
+}
+static Track *active[MOSTSHOWN]; static int nactive;
+/* The line from a to b. What lies under a shape that covers all of it is not looked at */
+static const Point *part(int a, int b)
+{
+	static Track *over[MOSTSHOWN]; const Cover *cover; Cover plain[4];
+	int n = 0, v = 0, k = 0; Point *p = parts[0] + 2, *o; Track *const *i = active + nactive;
+	while (i != active) {
+		Track *const t = *--i;
+		if (t->x[0] >= b || t->x[3] <= a) continue;             /* no points: 0 to 0 */
+		if (t->c == ONE && t->x[1] <= a && t->x[2] >= b && !t->adds) { v = t->grey; break; }
+		over[n++] = t;
+	}
+	p[0].x = a; p[1].x = b; p[0].v = p[1].v = p[2].v = v; p[2].x = RIGHTMOST; o = p + 2;
+	while (n--) {
+		Track *const t = over[n]; const int grey = t->grey;
+		if (o - p == 2 && p[0].v == grey && p[1].v == grey && !t->adds || o - p + t->points > MOSTPOINTS - 8) continue;
+		if (!(cover = t->cover)) {
+			plain[0].x = t->x[0]; plain[1].x = t->x[1]; plain[2].x = t->x[2]; plain[3].x = t->x[3]; plain[0].c = plain[3].c = 0; plain[1].c = plain[2].c = t->c;
+			cover = plain;
+		} else if (t->kind == OUTLINE) { while (cover[1].x <= a) { cover++; t->points--; } t->cover = cover; }          /* the next column is further right, and the next row has a new cover */
+		o = lay(p, parts[k ^= 1] + 2, cover, cover + t->points, a, b, grey, t->adds);
+		p = parts[k] + 2; o->x = RIGHTMOST; o->v = o[-1].v;
+	}
+	return p;
+}
+
+static void enter(Track *t, int i)
+{
+	s16 *at = &t->first;
+	while (*at >= 0 && edge[*at].now < edge[i].now) at = &edge[*at].next;
+	edge[i].next = *at; *at = i;
+}
+void lines_draw(const Shown *const *s, int n, To *to)
+{
+	int i, j, y, work = 0, steady, each;
 	for (i = 0; i < H; i++) { first_shape[i] = first_edge[i] = -1; mark[i] = 0; }
-	mark[0] = mark[H] = 1; nedges = nlooks = 0;
+	mark[0] = mark[H] = 1; nedges = nlooks = nactive = ncovers = 0; parts[0][0].v = parts[0][1].v = parts[1][0].v = parts[1][1].v = -1;
 	for (i = 0; i < n; i++) {
 		const Shown *const a = s[i]; Track *const t = track + i;
-		const int first = row(down(a->y0));
-		t->end = row(up(a->y1)); t->edges = -1; t->looks = t->points = 0;
+		const int first = within(down(a->y0));
+		t->shape = a; t->grey = (a->colour >> 8 & 255) << 8; t->adds = a->flags & ADDS; t->end = within(up(a->y1)); t->points = t->x[0] = t->x[3] = 0; t->due = first; t->each = 0; t->own = covers + ncovers; j = 0;
 		if (a->upright) {
 			float top = a->at[0].y, bottom = top + a->at[0].d;
+			t->kind = a->places > 1 ? SWEPT : PLAIN; if (a->places == 1) t->each = 1;
 			for (j = 1; j < a->places; j++) { top = most(top, a->at[j].y); bottom = least(bottom, a->at[j].y + a->at[j].d); }
-			t->still = row(up(top)); t->moves = row(down(bottom));
+			t->still = within(up(top)); t->moves = within(down(bottom)); j = 4 * a->places - 4;
 			if (t->still >= t->moves) t->still = t->moves = t->end;
+			work += (t->still - first + t->end - t->moves) * a->places;
 		} else {
 			t->still = t->moves = t->end;
-			if (!u2(a->shape + 4)) add_looks(a, t, first);
-			else if (a->places == 1) add_edges(a, i, a->at, a->at, a->fade * ONE);
-			else { add_edges(a, i, a->at, a->at + 1, a->fade * ONE * a->bend); if (a->places == 3) add_edges(a, i, a->at + 1, a->at + 2, a->fade * ONE * (1 - a->bend)); }
+			if (!OUTLINED(a)) { t->kind = TURNED; add_looks(a, t, first); j = 4 * t->looks + 4; work += (t->end - first) * (t->looks + 1); if (t->looks == 1) t->each = 1; }
+			else {
+				t->kind = OUTLINE; t->each = 1; t->first = -1;
+				if (a->places == 1) add_edges(a, i, a->at, a->at, a->fade * ONE);
+				else { add_edges(a, i, a->at, a->at + 1, a->fade * ONE * a->bend); if (a->places == 3) add_edges(a, i, a->at + 1, a->at + 2, a->fade * ONE * (1 - a->bend)); }
+			}
 		}
+		ncovers += j; if (ncovers > MOSTCOVERS - 8) { ncovers -= j; t->end = first; }
 		t->next = first_shape[first]; first_shape[first] = i;
-		for (y = first; y < t->still; y++) mark[y] = 1;
-		for (y = t->moves; y < t->end; y++) mark[y] = 1;
+	}
+	COUNT(C_EDGES, nedges); COUNT(C_LOOKS, nlooks); COUNT(C_WORK, work);
+	each = 1 + work / WORK; steady = ncovers;
+	for (i = 0; i < n; i++) {
+		Track *const t = track + i;
+		if (!t->each) t->each = each;
+		for (y = t->due; y < t->still; y += t->each) mark[y] = 1;
+		for (y = t->moves; y < t->end; y += t->each) mark[y] = 1;
 		mark[t->still] = mark[t->end] = 1;
 	}
-	COUNT(C_EDGES, nedges); COUNT(C_LOOKS, nlooks);
 	for (y = 0; y < H; y = i) {
-		for (i = first_edge[y]; i >= 0; i = j) { Track *const t = track + edge[i].owner; j = edge[i].next; edge[i].next = t->edges; t->edges = i; }
-		for (i = first_shape[y]; i >= 0; i = track[i].next) { for (j = nactive++; j && active[j - 1] > i; j--) active[j] = active[j - 1]; active[j] = i; }
-		nline = 2; line[0].x = LEFTMOST; line[1].x = RIGHTMOST; line[0].v = line[1].v = 0;
+		for (i = first_edge[y]; i >= 0; i = j) { Track *const t = track + edge[i].owner; j = edge[i].next; enter(t, i); }
+		for (i = first_shape[y]; i >= 0; i = track[i].next) { Track *const t = track + i; for (j = nactive++; j && active[j - 1] > t; j--) active[j] = active[j - 1]; active[j] = t; }
+		ncovers = steady; dirty = 0;
+		if (!y) changes(0, W * PIXEL);
 		for (i = j = 0; i < nactive; i++) {
-			const int k = active[i]; const Shown *const a = s[k]; Track *const t = track + k;
-			const int still = y >= t->still && y < t->moves;
-			const Cover *c = cover; int m;
-			if (y >= t->end) continue;
-			active[j++] = k;
-			if (still && t->points) { c = t->cover; m = t->points; }
-			else {
-				nramps = 0;
-				if (a->upright) {
-					const float h = a->fade * ONE;
-					if (a->places == 1) sweep(a->at, a->at, y, h);
-					else { sweep(a->at, a->at + 1, y, a->places == 3 ? h * a->bend : h); if (a->places == 3) sweep(a->at + 1, a->at + 2, y, h * (1 - a->bend)); }
-				} else if (t->looks) turned(look + t->look, t->looks, y, a->fade * ONE);
-				else cross(t, y);
-				if (!nramps) continue;
-				if (still) { m = t->points = sum_up(t->cover); c = t->cover; } else m = sum_up(cover);
-			}
-			lay(c, m, (a->colour >> 8 & 255) << 8, a->flags & ADDS);
+			Track *const t = active[i];
+			if (y < t->end) { if (y >= t->due) covers_row(t, y); active[j++] = t; }
+			else if (t->points) changes(t->x[0], t->x[3]);
 		}
-		nactive = j; COUNT(C_ROWS, 1);
+		nactive = j;
+		if (dirty) COUNT(C_ROWS, 1);
+		for (i = 0; dirty; i++, dirty >>= 1) if (dirty & 1) to(part(i * COLUMN * PIXEL, (i + 1) * COLUMN * PIXEL), i * COLUMN, y);
 		for (i = y + 1; !mark[i]; i++) ;
-		band(line, y, i - y);
 	}
 }
