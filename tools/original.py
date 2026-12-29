@@ -2,6 +2,10 @@
 import subprocess
 
 PICTURES = 4745
+# where the parts of the film begin
+PARTS = [(0, 'logo, titles'), (425, 'boxes'), (1350, 'bowling ball'), (1883, 'four squares'), (2191, 'wave of squares'),
+         (2256, 'rolling boxes'), (2696, 'city'), (3020, 'big box'), (3442, 'grid of squares'), (3572, 'squares in squares'),
+         (3759, 'photos'), (3873, 'corridor'), (3987, 'texts'), (4531, 'cheese')]
 
 
 def pictures(path, width, height, pixels='rgb24'):

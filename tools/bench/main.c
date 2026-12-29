@@ -1,5 +1,6 @@
 /* What the CPU does for a picture: engine_picture(), on the simulated core. It logs clocks and checksums, on the PC (HOST) names and the same checksums: bench.sh puts them side by side.
-   Cold: with empty caches; warm: after the picture before, 1/60 s earlier. The textures are not made: only what is known of them, which the PC writes into a header first */
+   Cold: with empty caches; warm: after the picture before, 1/60 s earlier. The textures are not made: only what is known of them, which the PC writes into a header first.
+   TEXTURE: the time to make that of this outline, instead */
 #include "../../src/engine.c"
 static const float times[] = { TIMES };
 static u32 sum(void)
@@ -11,6 +12,9 @@ static u32 sum(void)
 	for (i = 0; i < nareas; i++) { SUM(area[i].mode); SUM(area[i].light); SUM(area[i].x); SUM(area[i].y); SUM(area[i].n); SUM(area[i].rows); SUM(area[i].du); }
 	return s;
 }
+#ifdef TEXTURE
+static u32 sum_of(const Texture *t) { u32 s = 0; int k; const u8 *p; for (k = 0; k < t->sizes; k++) for (p = t->tile[k]; p != t->tile[k] + 4096; p++) SUM(*p); return s; }
+#endif
 #ifdef HOST
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +26,9 @@ int main(int n, char **v)
 	seen_mem = calloc(1, SEEN_BYTES);
 	if (!shapes_open(dat, DATSIZE) || !engine_open(malloc(ENGINE_LISTS), malloc(ENGINE_TEXTURES), big)) return 1;
 	if (n > 2) { for (i = 0; i < u4(film + 16); i++) printf("{ %d, %d, %d, %.9g, %.9g, %.9g, %.9g },\n", texture[i].sizes, texture[i].size, texture[i].down, texture[i].w, texture[i].h, texture[i].x, texture[i].y); return 0; }
+#ifdef TEXTURE
+	{ const u8 *const from = big(0); texture[TEXTURE].sizes = 0; make_outline(texture + TEXTURE, TEXTURE); printf("the texture of outline %d, %d bytes|picture|1|%08x\n", TEXTURE, (int)((u8 *)big(0) - from), sum_of(texture + TEXTURE)); return 0; }
+#endif
 	for (i = 0; i < sizeof times / 4; i++) {
 		if (times[i] >= 1) engine_picture(times[i] - 1, 0, 1280);
 		engine_picture(times[i], 0, 1280); engine_run();
@@ -33,6 +40,9 @@ int main(int n, char **v)
 #include "bench_start.h"
 #include "known.h"
 #define LOG (*(volatile u32 *)0x0100F104)
+#ifdef TEXTURE
+static void *big(u32 bytes) { static u32 at = 0xb00000; const u32 was = at; at += bytes + 63 & ~63; return (void *)was; }
+#endif
 static u32 clock_(void) { __asm__ volatile("nop"); return *(volatile u32 *)0x0100F2AC; }
 int main(void)
 {
@@ -40,6 +50,9 @@ int main(void)
 	if (!shapes_open((void *)0x200000, DATSIZE)) return 1;
 	span = (Span *)((u32)lists + 15 & ~15); bands = (Band *)(span + MOSTSPANS); area = (Area *)(bands + MOSTBANDS); texture = known_;
 	for (i = 0; i < sizeof known / 28; i++) { texture[i].sizes = known[i][0]; texture[i].size = known[i][1]; texture[i].down = known[i][2]; texture[i].w = known[i][3]; texture[i].h = known[i][4]; texture[i].x = known[i][5]; texture[i].y = known[i][6]; }
+#ifdef TEXTURE
+	{ const u32 t = clock_(); room = big; texture[TEXTURE].sizes = 0; make_outline(texture + TEXTURE, TEXTURE); LOG = 0; LOG = clock_() - t; LOG = sum_of(texture + TEXTURE); return 0; }
+#endif
 	for (i = 0; i < sizeof times / 4; i++) {
 		u32 t, c[2] = { 0, 0 };
 		for (j = ONLY_WARM; j < 2; j++) {

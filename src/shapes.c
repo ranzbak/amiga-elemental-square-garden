@@ -173,7 +173,7 @@ Moves shape_moves(int number)
 	for (i = 0; i < nuses; i++) {
 		const u8 *const use = uses + 20 * i, *node = film + u4(use + 12);
 		const int flags = u2(use + 2), values = flags & TURNS ? 6 : 4, places = flags & BENT ? 3 : flags & BLUR ? 2 : 1;
-		if ((int)u2(use) != number || u4(use + 4) != 0xffffff) continue;
+		if ((int)u2(use) != number || u4(use + 4) && u4(use + 4) != 0xffffff) continue;
 		for (;; node += 4 + 4 * (places * values + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0))) {
 			const u8 *const p = node + 4, *const last = p + 4 * (places - 1) * values;
 			const float x = (int)u4(p) * by, y = (int)u4(p + 4) * by, a = (int)u4(p + 8) * by, d = (int)u4(p + 12) * by;

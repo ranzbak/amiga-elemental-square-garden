@@ -30,8 +30,9 @@ typedef struct { u8 *tile[SIZES]; s16 sizes, size, down; float w, h, x, y; } Tex
 static Texture *texture;
 static void *(*room)(u32 bytes);
 
-/* The engine cuts off the low bits, so half of them is added first; twice to a photo that fades, for then there is another one under it */
-enum { ROUND = 3 };
+/* The engine cuts off the low bits of 565, and the highest grey of the fewer bits is white. So half a step is added to black first, and less and less above it. Twice as much to a photo that fades, for then
+   there is another one under it */
+enum { ROUND = 3, WHITE = 253 };
 
 /* 4 x 4 pixels in DXT1: the two that are furthest apart, and 3 and 5 eighths between them */
 static void block(u8 *to, const u8 *const *p)
@@ -75,7 +76,7 @@ static u8 *tile_at, *tile_end; static int mean, tile_y; static u8 tile_line[1 <<
 static void tile_rows(int end)
 {
 	enum { N = 1 << LTILE };
-	static u8 before[N], texels[4][N]; int x, i, k, last = 0; 
+	static u8 before[N]; static union { u8 at[N]; u32 four[N / 4]; } texels[4]; int x, i, k, last = 0;
 	static u8 line[N];
 	if (tile_y == end) return;
 	for (x = 0; x < N; x++) { const int v = tile_line[x]; line[x] = mean == 1 ? v + last + 1 >> 1 : v; last = v; }
@@ -83,11 +84,16 @@ static void tile_rows(int end)
 		const int y = tile_y;
 		for (x = 0; x < N; x++) {
 			const int v = mean == 2 && y ? line[x] + before[x] + 1 >> 1 : line[x];
-			texels[y & 3][x] = v && v < 255 - ROUND ? v + ROUND : v; before[x] = line[x];
+			texels[y & 3].at[x] = v && v < 255 ? v + ROUND - ((255 - WHITE + ROUND) * v >> 8) : v; before[x] = line[x];
 		}
 		if ((y & 3) == 3) for (x = 0; x < N; x += 4, tile_at += 8) {
-			u8 grey[16][3]; const u8 *q[16];
-			for (i = 0; i < 16; i++) { for (k = 0; k < 3; k++) grey[i][k] = texels[i >> 2][x + (i & 3)]; q[i] = grey[i]; }
+			u8 grey[16][3]; const u8 *q[16]; const u32 one = texels[0].four[x / 4];
+			if (one == (one & 255) * 0x01010101 && one == texels[1].four[x / 4] && one == texels[2].four[x / 4] && one == texels[3].four[x / 4]) {        /* most are of one grey, and block() takes long */
+				const int v = one & 255, c = (v * 31 + 127) / 255 * 0x801 | (v * 63 + 127) / 255 << 5;
+				tile_at[0] = tile_at[2] = c; tile_at[1] = tile_at[3] = c >> 8; tile_at[4] = tile_at[5] = tile_at[6] = tile_at[7] = 0;
+				continue;
+			}
+			for (i = 0; i < 16; i++) { for (k = 0; k < 3; k++) grey[i][k] = texels[i >> 2].at[x + (i & 3)]; q[i] = grey[i]; }
 			block(tile_at, q);
 		}
 	}
@@ -116,7 +122,7 @@ static int make_outline(Texture *t, int number)
 		for (i = 0; i < tiles; i++) {
 			p.x = MARGIN - i * INNER - (mean == 1 ? .5f : 0) + (k ? 0 : t->x); p.y = MARGIN - (mean == 2 ? .5f : 0) + (k ? 0 : t->y); p.a = a; p.d = d; s.y0 = p.y; s.y1 = s.y0 + d;
 			tile_at = t->tile[k] + i * bytes; tile_end = tile_at + bytes; tile_y = 0;
-			lines_draw(&list, 1, to_tile); tile_rows(H);
+			lines_draw(&list, 1, 0, FULL, to_tile); tile_rows(H);
 		}
 		for (i = 0; i < tiles * bytes; i += 8) {        /* white less these: the colours change places */
 			const u8 *const from = t->tile[k] + i; u8 *const to = t->tile[k] + tiles * bytes + i; int j;
@@ -166,8 +172,6 @@ static void to_spans(const Point *p, int x, int y)
 			v += by * (x * PIXEL + PIXEL / 2 - p->x) >> 14;
 			if (k > 1) step = by + 32 >> 6;
 		}
-		v += ROUND << 8; if (v > FULL) v = FULL;
-		if (step > 0 && v + step * (k - 1) > 0xff80) v = 0xff80 - step * (k - 1);
 		if (n && !change && !step && v - was < SAME && was - v < SAME) n += k;
 		else if (n == 1 && k == 1) { change = v - was; n = 2; }         /* any two pixels are even */
 		else { if (n) PUT(); was = v; n = k; change = step; }
@@ -231,49 +235,50 @@ static int fits(const Shown *s, const Texture *t)
 {
 	int i;
 	for (i = 0; i < s->places; i++) { const Place *const p = s->at + i; if (p->b || p->c || __builtin_fabsf(p->a - t->w) + __builtin_fabsf(p->d - t->h) > .2f) return 0; }
-	return s->colour == 0xffffff;
-}
-INLINE int grey(const Shown *s) { return !((s->colour >> 8 ^ s->colour) & 0xffff); }
-/* An outline may be added to black and white, for then nothing has to be taken away from what is there. And what lies over it is white, too, or all over the picture */
-static int free_of(int k, int n)
-{
-	const Shown *const s = shown[k]; int i;
-	for (i = 0; i < n; i++) {
-		const Shown *const a = shown[i];
-		if (i != k && (a->colour != 0xffffff || a->fade < 1) && !(a->flags & ADDS) && !(i > k && all_over(a)) && meet(a, s)) return 0;
-	}
 	return 1;
 }
-/* The shapes are lines, and what is a texture or has a colour is drawn over them. shortcut: no shape lies over a texture but white ones and those that are all over the picture, and one with a colour is
-   a whole rectangle; make check sees it if a film has others */
+INLINE int grey(const Shown *s) { return !((s->colour >> 8 ^ s->colour) & 0xffff); }
+/* How an outline can be a texture over the lines, 0: it cannot. ADDED: to black. OVER: so much of what is there is taken away first. What lies over it but is in the lines comes too early: that is as good
+   if both are white or both are black, and what is all over the picture changes the texture's light */
+enum { ADDED = 1, OVER };
+static int as_texture(int k, int n)
+{
+	const Shown *const s = shown[k]; const Texture *const t = texture + s->number; const int black = !s->colour; int i, way = black ? OVER : ADDED;
+	if (!t->sizes || s->flags & BITMAP || !black && s->colour != 0xffffff || !fits(s, t)) return 0;
+	for (i = 0; i < n; i++) {
+		const Shown *const a = shown[i];
+		if (i == k || !meet(a, s) || !black && a->flags & ADDS) continue;
+		if (i < k) { if (a->colour && !(s->flags & ADDS) && (s->fade == 1 || a->colour != 0xffffff || a->fade < 1)) way = OVER; continue; }
+		if (all_over(a) || !grey(a) || as_texture(i, n)) continue;
+		if (a->colour != s->colour || a->flags & (ADDS | BITMAP)) return 0;
+		way = OVER;
+	}
+	return way == OVER && (s->fade < 1 || s->flags & ADDS) ? 0 : way;
+}
+/* The shapes are lines, and what is a texture or has a colour is drawn over them. shortcut: no line lies over a bitmap or a colour but one that is all over the picture, and what has a colour is a whole
+   rectangle; make check sees it if a film has others */
 void engine_picture(float time, u32 at, int pitch)
 {
-	static const Shown *list[MOSTSHOWN], *over[MOSTSHOWN]; static float share[MOSTSHOWN];
+	static const Shown *list[MOSTSHOWN]; static struct { const Shown *s; float share, zero; int way; } over[MOSTSHOWN];     /* what is all over the picture makes zero of black, and share more than that of white */
 	const int n = shapes_at(time), bare = n && shape_hides(*shown) && ((*shown)->flags & BITMAP || !grey(*shown));
 	int i, j, nlist = 0, nover = 0;
 	at_ = at; pitch_ = pitch; nspans = nbands = nareas = 0;
 	for (i = 0; i < n; i++) {
-		const Shown *const s = shown[i]; const Texture *const t = texture + s->number;
-		const int adds = s->flags & ADDS, outline = t->sizes && !(s->flags & BITMAP) && fits(s, t);
-		if (!grey(s) || s->flags & BITMAP || outline && free_of(i, n)) {
-			if (s->flags & BITMAP && s->fade < 1) {         /* what is there fades by as much */
-				if (!bare) list[nlist++] = s;
-				for (j = 0; j < nover; j++) share[j] *= 1 - s->fade;
-			}
-			share[nover] = s->fade; over[nover++] = s;
-			continue;
+		const Shown *const s = shown[i]; const int picture = s->flags & BITMAP, way = as_texture(i, n), is_over = !grey(s) || picture || way;
+		if (picture ? s->fade < 1 : !is_over && !(s->flags & ADDS) && s->fade < 1 && all_over(s)) {              /* what is there fades by as much */
+			for (j = 0; j < nover; j++) { over[j].share *= 1 - s->fade; over[j].zero *= 1 - s->fade; if (!picture && s->colour) over[j].zero += s->fade * (s->colour & 255) / 255; }
+			if (picture && !bare) list[nlist++] = s;
 		}
-		list[nlist++] = s;
-		if (!adds && s->fade < 1 && all_over(s)) for (j = 0; j < nover; j++) share[j] *= 1 - s->fade;
+		if (is_over) { over[nover].s = s; over[nover].share = s->fade; over[nover].zero = 0; over[nover++].way = way; } else list[nlist++] = s;
 	}
 	for (i = 0; i < W / COLUMN; i++) open_[i] = 0;
-	if (!bare) lines_draw(list, nlist, to_spans);
+	if (!bare) lines_draw(list, nlist, ROUND << 8, WHITE << 8, to_spans);
 	for (i = 0; i < W / COLUMN; i++) if (open_[i]) open_[i]->rows = H - (open_[i]->at >> 5);
 	for (i = 0; i < nover; i++) {
-		const Shown *const s = over[i]; const Texture *const t = texture + s->number; const int mode = s->fade < 1 || s->flags & ADDS ? MODE_ADD : 0;
-		if (s->flags & BITMAP) add_bitmap(s, t, mode, share[i]);
-		else if (!grey(s)) add_area(white, 5, mode, s->colour, share[i], down(s->x0 + .5f), down(s->y0 + .5f), down(s->x1 + .5f) - down(s->x0 + .5f), down(s->y1 + .5f) - down(s->y0 + .5f), 0, 0, 0, 0);
-		else { for (j = i; j && !meet(over[j - 1], s); j--) ; add_outline(s, t, share[i], j); }
+		const Shown *const s = over[i].s; const Texture *const t = texture + s->number; const int mode = s->fade < 1 || s->flags & ADDS ? MODE_ADD : 0; const float share = over[i].share;
+		if (s->flags & BITMAP) add_bitmap(s, t, mode, share);
+		else if (!grey(s)) add_area(white, 5, mode, s->colour, share, down(s->x0 + .5f), down(s->y0 + .5f), down(s->x1 + .5f) - down(s->x0 + .5f), down(s->y1 + .5f) - down(s->y0 + .5f), 0, 0, 0, 0);
+		else add_outline(s, t, over[i].way == ADDED ? share : over[i].zero + (s->colour ? share : 0), over[i].way == OVER);
 	}
 }
 

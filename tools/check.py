@@ -14,10 +14,6 @@ NOISE = 24              # of 255: the film's own compression, and the greys of a
 LIMIT = 1.0             # % of the picture that may be off by more than a pixel
 MEAN = 5.0              # of 255: mean difference
 
-PARTS = [(0, 'logo, titles'), (425, 'boxes'), (1350, 'bowling ball'), (1883, 'four squares'), (2191, 'wave of squares'),
-         (2256, 'rolling boxes'), (2696, 'city'), (3020, 'big box'), (3442, 'grid of squares'), (3572, 'squares in squares'),
-         (3759, 'photos'), (3873, 'corridor'), (3987, 'texts'), (4531, 'cheese')]
-
 TURN = 'a quick turn inside one picture: two straight pieces in the shutter are too few'
 RAMP = 'the film\'s blur is denser at one end than the keys say; the reason was not found'
 JOLT = 'last picture before the camera jumps: the film blurs its big shapes evenly, the keys hold them for 4/5 of the shutter'
@@ -58,7 +54,7 @@ def main(film, data, avi, play=None):
     known = np.zeros(len(off), bool)
     bad = []
     print('part                 pictures   mean diff  worst    off by over 1 pixel: mean %  worst %  at' + (4*' ' + 'exact drawing: to the film  to ours' if play else ''))
-    for (a, name), (b, _) in zip(PARTS, PARTS[1:] + [(original.PICTURES, '')]):
+    for (a, name), (b, _) in zip(original.PARTS, original.PARTS[1:] + [(original.PICTURES, '')]):
         w = a + off[a:b].argmax()
         print('%-20s %4d-%4d %7.2f %8.2f %27.3f %9.2f  %4d' % (name, a, b-1, mean[a:b].mean(), mean[a:b].max(), off[a:b].mean(), off[w], w)
               + ('%22.2f %19.2f' % (drawn[a:b].mean(), between[a:b].mean()) if play else ''))

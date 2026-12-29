@@ -3,8 +3,9 @@
 
 enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define COPY_WAY 5.f                    /* pixels that an outline moves from one of its copies to the next */
-#define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next */
-enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, MOSTLOOKS = 8, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
+#define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next, */
+#define THIN .4f                        /* or this much of its shorter side, for else there are stripes; but not if there are more shapes than FEW: the time is worth more for rows then */
+enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, FEW = 64, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
 
 /* A shape along a line: each ramp adds h from x0 to x1, and the sum is how much it covers there, of ONE */
 typedef struct { int x0, x1, h; } Ramp;
@@ -33,6 +34,7 @@ static Point parts[2][MOSTPOINTS + 64];                /* 64: their beginnings d
 static Ramp ramp[MOSTRAMPS];
 static int nramps;
 static Cover covers[MOSTCOVERS]; static int ncovers;
+static int back;                                         /* the grey of black */
 static u32 dirty;                                       /* the columns that are not as in the row before */
 
 INLINE float mix(float a, float b, float f) { return a + (b - a) * f; }
@@ -231,14 +233,15 @@ static float way_of(const Place *p, const Place *q)
 	return most(most(most(__builtin_fabsf(x), __builtin_fabsf(y)), most(__builtin_fabsf(x + a), __builtin_fabsf(y + b))),
 		most(most(__builtin_fabsf(x + c), __builtin_fabsf(y + d)), most(__builtin_fabsf(x + a + c), __builtin_fabsf(y + b + d))));
 }
-static void add_looks(const Shown *s, Track *t, int row)
+INLINE float size_of(float x, float y) { return __builtin_fabsf(x) + __builtin_fabsf(y); }
+static void add_looks(const Shown *s, Track *t, int row, int few)
 {
 	int i, k;
 	t->first = nlooks; t->looks = 0;
 	if (nlooks + 1 + 2 * MOSTLOOKS > MOSTTURNED) return;
 	add_look(s->at, s->at, 0, s->fade, row);
 	for (i = 0; i + 1 < s->places; i++) {
-		const Place *const p = s->at + i; const float way = way_of(p, p + 1); const int n = way > LOOK_WAY * MOSTLOOKS ? MOSTLOOKS : up(way / LOOK_WAY + .01f);
+		const Place *const p = s->at + i; const float way = way_of(p, p + 1), thin = few ? least(size_of(p->a, p->b), size_of(p->c, p->d)) * THIN : LOOK_WAY, step = thin < 2 ? 2 : least(thin, LOOK_WAY); const int most_ = thin < LOOK_WAY ? MOSTLOOKS : MOSTLOOKS / 2, n = way > step * most_ ? most_ : up(way / step + .01f);
 		for (k = 1; k <= n; k++) add_look(p, p + 1, (float)k / n, (i ? 1 - s->bend : s->bend) * s->fade / n, row);
 	}
 	t->looks = nlooks - t->first;
@@ -343,7 +346,7 @@ static Active active[MOSTSHOWN]; static int nactive;
 static const Point *part(int a, int b)
 {
 	static Track *over[MOSTSHOWN]; const Cover *cover; Cover plain[4];
-	int n = 0, v = 0, k = 0; Point *p = parts[0] + 2, *o; const Active *i = active + nactive;
+	int n = 0, v = back, k = 0; Point *p = parts[0] + 2, *o; const Active *i = active + nactive;
 	while (i != active) {
 		Track *t;
 		if ((--i)->from >= b || i->to <= a) continue;
@@ -371,15 +374,15 @@ static void enter(Track *t, int i)
 	while (*at >= 0 && edge[*at].now < edge[i].now) at = &edge[*at].next;
 	edge[i].next = *at; *at = i;
 }
-void lines_draw(const Shown *const *s, int n, To *to)
+void lines_draw(const Shown *const *s, int n, int black, int white, To *to)
 {
 	int i, j, y, work = 0, steady, each, gone;
 	for (i = 0; i < H; i++) { first_shape[i] = first_edge[i] = -1; mark[i] = 0; }
-	mark[0] = mark[H] = 1; nedges = nlooks = nactive = ncovers = 0; parts[0][0].v = parts[0][1].v = parts[1][0].v = parts[1][1].v = -1;
+	back = black; mark[0] = mark[H] = 1; nedges = nlooks = nactive = ncovers = 0; parts[0][0].v = parts[0][1].v = parts[1][0].v = parts[1][1].v = -1;
 	for (i = 0; i < n; i++) {
 		const Shown *const a = s[i]; Track *const t = track + i;
 		int first;
-		t->grey = (a->colour >> 8 & 255) << 8; t->adds = a->flags & ADDS; t->points = 0; t->cover = 0; t->each = 0; j = 0;
+		t->adds = a->flags & ADDS; t->grey = (white - black) / 255 * (a->colour >> 8 & 255) + (t->adds ? 0 : black); t->points = 0; t->cover = 0; t->each = 0; j = 0;
 		if (a->upright && a->places == 1) {             /* the most are like this */
 			const Place *const p = a->at; const int left = (int)(p->x * PIXEL), wide = (int)(p->a * PIXEL), whole_ = a->fade == 1 ? ONE : (int)(a->fade * ONE);
 			t->top = (int)(p->y * PIXEL); t->bottom = t->top + (int)(p->d * PIXEL);
@@ -400,7 +403,7 @@ void lines_draw(const Shown *const *s, int n, To *to)
 			work += (t->still - first + t->end - t->moves) * a->places;
 		} else {
 			t->still = t->moves = t->end;
-			if (!OUTLINED(a)) { t->kind = TURNED; add_looks(a, t, first); j = 4 * t->looks + 4; work += (t->end - first) * (t->looks + 1); if (t->looks == 1) t->each = 1; }
+			if (!OUTLINED(a)) { t->kind = TURNED; add_looks(a, t, first, n <= FEW); j = 4 * t->looks + 4; work += (t->end - first) * (t->looks + 1); if (t->looks == 1) t->each = 1; }
 			else {
 				t->kind = OUTLINE; t->each = 1; t->first = -1;
 				if (a->places == 1) add_edges(a, i, a->at, a->at, a->fade * ONE);
