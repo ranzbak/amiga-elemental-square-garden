@@ -2,20 +2,26 @@
 #include "lines.h"
 
 enum { ONE = 65536, MOSTEDGES = 24576, MOSTRAMPS = 2048 };
-#define COPY_WAY 5.f                    /* pixels that a turned shape moves from one of its copies to the next */
-#define MOSTCOPIES 16
+#define COPY_WAY 5.f                    /* pixels that an outline moves from one of its copies to the next */
+#define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next */
+enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, MOSTLOOKS = 8, MOSTTURNED = 2048 };
 
 /* A shape along a line: each ramp adds h from x0 to x1, and the sum is how much it covers there, of ONE */
 typedef struct { int x0, x1, h; } Ramp;
 typedef struct { int x; int c; } Cover;
-/* an edge of a turned shape or an outline: rows y0 to y1, x at y0 and what a row adds; its share of the cover, and how far it is swept along a row */
+/* an edge of an outline: rows y0 to y1, x at y0 and what a row adds; its share of the cover, and how far it is swept along a row */
 typedef struct { float y0, y1, x, step, h, wide; int owner, next; } Edge;
+/* a turned square at a moment: its two sides from corner to corner, down; at: which part of a side the row is in; share: of the time from the look before to this one */
+typedef struct { float y[4], x[4], step[3]; int at, last; } Side;
+typedef struct { Side side[2]; float share, x[2]; } Look;
+typedef struct { float x, y, mx, my; } Corner;           /* and its way */
 /* a shape's rows, end is not one of them; from still to moves they are all the same, and in cover */
-typedef struct { int still, moves, end, next, edges, points; Cover cover[8]; } Track;
+typedef struct { int still, moves, end, next, edges, look, looks, points; Cover cover[8]; } Track;
 
 static Track track[MOSTSHOWN];
 static Edge edge[MOSTEDGES];
-static int nedges, first_shape[H], first_edge[H];
+static Look look[MOSTTURNED];
+static int nlooks, nedges, first_shape[H], first_edge[H];
 static u8 mark[H + 1];
 static Point line[MOSTPOINTS], made[MOSTPOINTS];
 static Ramp ramp[MOSTRAMPS];
@@ -56,7 +62,7 @@ static void sweep(const Place *p, const Place *q, int y, float h)
 	add_ramp(mix(p->x, q->x, from), mix(p->x, q->x, to), (int)h);
 	add_ramp(mix(p->x + p->a, q->x + q->a, from), mix(p->x + p->a, q->x + q->a, to), -(int)h);
 }
-/* the edges of a turned shape or an outline that this row meets */
+/* the edges of an outline that this row meets */
 static void cross(Track *t, int y)
 {
 	int *at = &t->edges, i, left = 0, sum = 0;
@@ -75,6 +81,36 @@ static void cross(Track *t, int y)
 	}
 	if (left) add_ramp(-2, -1, left);
 	if (sum + left) add_ramp(W + 2, W + 3, -(sum + left));
+}
+static float side_at(Side *s, float y)
+{
+	int i = s->at;
+	if (y <= s->y[0]) return s->x[0];
+	while (y > s->y[i + 1]) if (++i == s->last) { s->at = i - 1; return s->x[i]; }
+	s->at = i;
+	return s->x[i] + (y - s->y[i]) * s->step[i];
+}
+/* A turned square: where its sides are in this row at each look, and from one look to the next they move on evenly */
+static void turned(Look *l, int n, int y, float h)
+{
+	float was[2] = { 0, 0 }, half_was[2] = { 0, 0 }, high_was = 0; int i, k;
+	for (i = 0; i < n; i++, l++) {
+		const float top = l->side[0].y[0], bottom = l->side[0].y[l->side[0].last]; float high = least(y + 1, bottom) - most(y, top), weight;
+		if (high < 0) high = 0;
+		weight = i ? l->share * h * (high + high_was) * .5f : h * high;
+		for (k = 0; k < 2; k++) {
+			const float a = l->x[k], b = side_at(l->side + k, y + 1), middle = (a + b) * .5f, half = __builtin_fabsf(b - a) * .5f;
+			l->x[k] = b;
+			if (n == 1) add_ramp(a, b, (int)(k ? -weight : weight));
+			else if (i) {
+				const float wide = most(half, half_was[k]);
+				if (__builtin_fabsf(middle - was[k]) >= 2 * wide) add_ramp(was[k], middle, (int)(k ? -weight : weight));
+				else { const float m = (middle + was[k]) * .5f; add_ramp(m - wide, m + wide, (int)(k ? -weight : weight)); }
+			}
+			was[k] = middle; half_was[k] = half;
+		}
+		high_was = high;
+	}
 }
 /* the ramps, summed up from left to right */
 static int sum_up(Cover *to)
@@ -149,39 +185,77 @@ static void lay(const Cover *s, int m, int grey, int adds)
 }
 
 /* ------------------------------------------------------------------ a picture */
+static void add_look(const Place *p, const Place *q, float f, float share, int row)
+{
+	const float x = mix(p->x, q->x, f), y = mix(p->y, q->y, f), a = mix(p->a, q->a, f), b = mix(p->b, q->b, f), c = mix(p->c, q->c, f), d = mix(p->d, q->d, f);
+	const float X[4] = { x, x + a, x + a + c, x + c }, Y[4] = { y, y + b, y + b + d, y + d };
+	Look *const l = look + nlooks++; int i, k, top = 0, bottom = 0, other;
+	for (i = 1; i < 4; i++) { if (Y[i] < Y[top]) top = i; if (Y[i] > Y[bottom]) bottom = i; }
+	other = a * d - b * c > 0;                      /* round from corner to corner is down its right side first */
+	for (k = 0; k < 2; k++) {
+		Side *const s = l->side + (k ^ other);
+		for (i = 0, s->y[0] = Y[top], s->x[0] = X[top]; (top + (k ? -i : i) & 3) != bottom; ) {
+			int at; float high;
+			i++; at = top + (k ? -i : i) & 3; s->x[i] = X[at]; s->y[i] = Y[at]; high = s->y[i] - s->y[i - 1];
+			s->step[i - 1] = high > .001f ? (s->x[i] - s->x[i - 1]) / high : 0;
+		}
+		s->last = i; s->at = 0;
+	}
+	l->share = share;
+	for (k = 0; k < 2; k++) l->x[k] = side_at(l->side + k, row);
+}
+/* the furthest that a corner goes */
+static float way_of(const Place *p, const Place *q)
+{
+	const float x = q->x - p->x, y = q->y - p->y, a = q->a - p->a, b = q->b - p->b, c = q->c - p->c, d = q->d - p->d;
+	return most(most(most(__builtin_fabsf(x), __builtin_fabsf(y)), most(__builtin_fabsf(x + a), __builtin_fabsf(y + b))),
+		most(most(__builtin_fabsf(x + c), __builtin_fabsf(y + d)), most(__builtin_fabsf(x + a + c), __builtin_fabsf(y + b + d))));
+}
+static void add_looks(const Shown *s, Track *t, int row)
+{
+	int i, k;
+	t->look = nlooks; t->looks = 0;
+	if (nlooks + 1 + 2 * MOSTLOOKS > MOSTTURNED) return;
+	add_look(s->at, s->at, 0, 0, row);
+	for (i = 0; i + 1 < s->places; i++) {
+		const Place *const p = s->at + i; const float way = way_of(p, p + 1); const int n = way > LOOK_WAY * MOSTLOOKS ? MOSTLOOKS : up(way / LOOK_WAY + .01f);
+		for (k = 1; k <= n; k++) add_look(p, p + 1, (float)k / n, (i ? 1 - s->bend : s->bend) / n, row);
+	}
+	t->looks = nlooks - t->look;
+}
 static void add_edges(const Shown *s, int owner, const Place *p, const Place *q, float share)
 {
 	const float mx = q->x - p->x, my = q->y - p->y, ma = q->a - p->a, mb = q->b - p->b, mc = q->c - p->c, md = q->d - p->d;
-	const float way = most(most(most(__builtin_fabsf(mx), __builtin_fabsf(my)), most(__builtin_fabsf(mx + ma), __builtin_fabsf(my + mb))),
-		most(most(__builtin_fabsf(mx + mc), __builtin_fabsf(my + md)), most(__builtin_fabsf(mx + ma + mc), __builtin_fabsf(my + mb + md))));
-	static const s16 square[8] = { 0, 0, 16384, 0, 16384, 16384, 0, 16384 };
+	const float way = way_of(p, q);
 	const int contours = u2(s->shape + 4), copies = way < COPY_WAY ? 1 : way > COPY_WAY * MOSTCOPIES ? MOSTCOPIES : up(way / COPY_WAY);
-	const u8 *const counts = film + u4(s->shape);
+	const u8 *const counts = film + u4(s->shape); const float spread = way / copies + 2;
+	static Corner corner[MOSTCORNERS];
 	int k, c, i;
 	for (k = 0; k < copies; k++) {
 		const float f = (k + .5f) / copies, x = p->x + mx * f, y = p->y + my * f, A = p->a + ma * f, B = p->b + mb * f, C = p->c + mc * f, D = p->d + md * f, by = 1.f / copies;
 		const float h = (A * D - B * C < 0 ? -share : share) * by;
 		const u8 *points = counts + 2 * (contours + (contours & 1));
-		for (c = 0; c < (contours ? contours : 1); c++) {
-			const int n = contours ? (int)u2(counts + 2 * c) : 4;
-			float x0 = 0, y0 = 0, mx0 = 0, my0 = 0;
-			for (i = -1; i < n; i++) {
-				const int at = i < 0 ? n - 1 : i;
-				const float u = (contours ? (s16)u2(points + 4 * at) : square[2 * at]) * (1 / 16384.f), v = (contours ? (s16)u2(points + 4 * at + 2) : square[2 * at + 1]) * (1 / 16384.f);
-				const float x1 = x + A * u + C * v, y1 = y + B * u + D * v, mx1 = mx + ma * u + mc * v, my1 = my + mb * u + md * v;
-				if (i >= 0 && __builtin_fabsf(y1 - y0) > .001f && nedges < MOSTEDGES) {
-					const int falls = y1 > y0;
-					Edge *const e = edge + nedges;
-					e->y0 = falls ? y0 : y1; e->y1 = falls ? y1 : y0; e->x = falls ? x0 : x1; e->step = (x1 - x0) / (y1 - y0); e->h = falls ? -h : h; e->owner = owner;
-					if (e->y1 > 0 && e->y0 < H) {
-						const int first = row(down(e->y0));
-						e->wide = way < 1 ? 0 : __builtin_fabsf((mx0 + mx1) * .5f - e->step * (my0 + my1) * .5f) * by;
-						e->next = first_edge[first]; first_edge[first] = nedges++;
-					}
-				}
-				x0 = x1; y0 = y1; mx0 = mx1; my0 = my1;
+		for (c = 0; c < contours; c++) {
+			const int n = u2(counts + 2 * c);
+			float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f;
+			if (n > MOSTCORNERS) return;
+			for (i = 0; i < n; i++) {
+				const float u = (s16)u2(points + 4 * i) * (1 / 16384.f), v = (s16)u2(points + 4 * i + 2) * (1 / 16384.f);
+				const float X = x + A * u + C * v, Y = y + B * u + D * v;
+				corner[i].x = X; corner[i].y = Y; corner[i].mx = mx + ma * u + mc * v; corner[i].my = my + mb * u + md * v;
+				left = least(left, X); right = most(right, X); top = least(top, Y); bottom = most(bottom, Y);
 			}
 			points += 4 * n;
+			if (right < -spread || left > W + spread || bottom <= 0 || top >= H) continue;          /* beside the picture both of its sides are, too */
+			for (i = 0; i < n; i++) {
+				const Corner *a = corner + (i ? i : n) - 1, *b = corner + i;
+				const float share_ = a->y < b->y ? -h : h; Edge *const e = edge + nedges; int first;
+				if (a->y > b->y) { const Corner *const t = a; a = b; b = t; }
+				if (b->y - a->y < .001f || b->y <= 0 || a->y >= H || a->x > W + spread && b->x > W + spread || nedges == MOSTEDGES) continue;
+				e->y0 = a->y; e->y1 = b->y; e->x = a->x; e->step = (b->x - a->x) / (b->y - a->y); e->h = share_; e->owner = owner;
+				e->wide = way < 1 ? 0 : __builtin_fabsf((a->mx + b->mx) - e->step * (a->my + b->my)) * .5f * by;
+				first = row(down(e->y0)); e->next = first_edge[first]; first_edge[first] = nedges++;
+			}
 		}
 	}
 }
@@ -191,11 +265,11 @@ void lines_draw(const Shown *const *s, int n, void (*band)(const Point *p, int y
 	static u16 active[MOSTSHOWN];
 	int i, j, y, nactive = 0;
 	for (i = 0; i < H; i++) { first_shape[i] = first_edge[i] = -1; mark[i] = 0; }
-	mark[0] = mark[H] = 1; nedges = 0;
+	mark[0] = mark[H] = 1; nedges = nlooks = 0;
 	for (i = 0; i < n; i++) {
 		const Shown *const a = s[i]; Track *const t = track + i;
 		const int first = row(down(a->y0));
-		t->end = row(up(a->y1)); t->edges = -1; t->points = 0;
+		t->end = row(up(a->y1)); t->edges = -1; t->looks = t->points = 0;
 		if (a->upright) {
 			float top = a->at[0].y, bottom = top + a->at[0].d;
 			for (j = 1; j < a->places; j++) { top = most(top, a->at[j].y); bottom = least(bottom, a->at[j].y + a->at[j].d); }
@@ -203,7 +277,8 @@ void lines_draw(const Shown *const *s, int n, void (*band)(const Point *p, int y
 			if (t->still >= t->moves) t->still = t->moves = t->end;
 		} else {
 			t->still = t->moves = t->end;
-			if (a->places == 1) add_edges(a, i, a->at, a->at, a->fade * ONE);
+			if (!u2(a->shape + 4)) add_looks(a, t, first);
+			else if (a->places == 1) add_edges(a, i, a->at, a->at, a->fade * ONE);
 			else { add_edges(a, i, a->at, a->at + 1, a->fade * ONE * a->bend); if (a->places == 3) add_edges(a, i, a->at + 1, a->at + 2, a->fade * ONE * (1 - a->bend)); }
 		}
 		t->next = first_shape[first]; first_shape[first] = i;
@@ -228,7 +303,8 @@ void lines_draw(const Shown *const *s, int n, void (*band)(const Point *p, int y
 					const float h = a->fade * ONE;
 					if (a->places == 1) sweep(a->at, a->at, y, h);
 					else { sweep(a->at, a->at + 1, y, a->places == 3 ? h * a->bend : h); if (a->places == 3) sweep(a->at + 1, a->at + 2, y, h * (1 - a->bend)); }
-				} else cross(t, y);
+				} else if (t->looks) turned(look + t->look, t->looks, y, a->fade * ONE);
+				else cross(t, y);
 				if (!nramps) continue;
 				if (still) { m = t->points = sum_up(t->cover); c = t->cover; } else m = sum_up(cover);
 			}

@@ -29,6 +29,14 @@ M68K = -m68060 -mhard-float -malign-int -mno-strict-align -O3 -fno-math-errno -f
   -fno-tree-loop-distribute-patterns -fsingle-precision-constant
 flags:
 	@echo $(M68K)
+# no warning, no library, no jump that elf2hunk breaks, no instruction that a 68060 leaves to software: from Masagin
+BAD = \s(fint\.|fintx|fmovecr|f[sd]?(sin|cos|tan|etox|log|mod|rem|scale|sgl)|(mul|div)[su]\.l .*,d[0-7],d[0-7]|movep)
+build/render68k.elf: src/shapes.c src/lines.c src/engine.c $(wildcard src/*.h) | build
+	$(CROSS)gcc $(M68K) -Wall -Wextra -Wno-parentheses -Werror -flto -flto-partition=one -Wl,--emit-relocs,-Ttext=0x1000,-e,shapes_open,-u,engine_open,-u,engine_picture,-u,engine_run $(filter %.c,$^) -o $@
+	@! $(CROSS)objdump -d $@ | grep -E '$(BAD)' || { echo "$@: not for a 68060"; false; }
+	@! $(CROSS)objdump -r $@ | grep R_68K_PC32 || { echo "$@: a jump that elf2hunk breaks"; false; }
+build/engine.so: $(PLAY) $(wildcard src/*.h tools/honig/*.h) | build
+	gcc -O2 -DHOST -fno-math-errno -w -shared -fPIC -o $@ $(PLAY) -lm
 
 build:
 	mkdir -p $@

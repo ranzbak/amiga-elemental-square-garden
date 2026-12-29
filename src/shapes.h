@@ -32,12 +32,12 @@ typedef struct {
 	Place at[3];
 	float x0, x1, y0, y1;           /* the box around all of them */
 } Shown;
-extern Shown shown[MOSTSHOWN];          /* what can be seen, back to front */
+extern const Shown *shown;              /* what can be seen, back to front */
 
 extern const u8 *film;                  /* squares.dat */
 extern int film_pictures;
 int shapes_open(const void *dat, u32 size);     /* 0: this is not the file */
-int shapes_at(float time);              /* fills shown[] for this time, in 1/60 s, and gives how many there are */
+int shapes_at(float time);              /* what is there at this time, in 1/60 s: gives how many in shown */
 int shape_hides(const Shown *s);        /* nothing under it can be seen */
 /* An outline that is white and upright: its size when it is first, in pixels, and for how many pictures it is there in that size; and the longest ways across and down while the shutter is open */
 int shape_moves(int number, float *w, float *h, float *dx, float *dy);

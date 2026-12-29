@@ -5,7 +5,8 @@
 #define STILL .75f                      /* pixels: less than this while the shutter is open is no movement */
 #define STRAIGHT .5f                    /* and a bend that is less than this off the straight way is none */
 
-Shown shown[MOSTSHOWN];
+static Shown all[MOSTSHOWN];
+const Shown *shown = all;
 const u8 *film;
 int film_pictures;
 static const u8 *uses, *shapes, *starts;
@@ -73,6 +74,15 @@ static int stand_up(Place *p, int n)
 	return 1;
 }
 
+/* rounded to a float first, as on the PC: the 68k's compiler would add or multiply with all 32 bits */
+INLINE float rounded(int i)
+{
+	float f = i;
+#ifdef __mc68000__
+	__asm__("" : "+f" (f));
+#endif
+	return f;
+}
 static int show(Shown *s, const u8 *use, const u8 *node, float time)
 {
 	const int flags = u2(use + 2), places = flags & BENT ? 3 : flags & BLUR ? 2 : 1, values = flags & TURNS ? 6 : 4, all = places * values + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0);
@@ -82,8 +92,8 @@ static int show(Shown *s, const u8 *use, const u8 *node, float time)
 	int i, j;
 	s->number = u2(use); s->shape = shapes + 8 * s->number; s->flags = flags; s->colour = u4(use + 4);
 	node += 4;
-	if (f > 0) for (i = 0; i < all; i++) { const int a = u4(node + 4 * i), b = u4(after + 4 + 4 * i); v[i] = a + (float)(b - a) * f; }
-	else for (i = 0; i < all; i++) v[i] = (int)u4(node + 4 * i);
+	if (f > 0) for (i = 0; i < all; i++) { const int a = u4(node + 4 * i), b = u4(after + 4 + 4 * i); v[i] = rounded(a) + rounded(b - a) * f; }
+	else for (i = 0; i < all; i++) v[i] = rounded(u4(node + 4 * i));
 	s->upright = !u2(s->shape + 4) || flags & BITMAP;
 	for (i = 0; i < places; i++) {
 		Place *const q = s->at + i;
@@ -126,18 +136,19 @@ int shape_hides(const Shown *s)
 int shapes_at(float time)
 {
 	const int picture = time < 0 ? 0 : time < film_pictures ? (int)time : film_pictures - 1;
-	int i, n = 0;
+	int i; Shown *to = all;
+	shown = all;
 	if (picture != was) go_to(picture);
 	for (i = 0; i < nactive; i++) {
 		const u8 *const use = uses + 20 * active[i].use, *node = active[i].node;
 		const int flags = u2(use + 2), size = 4 + 4 * ((flags & BENT ? 3 : flags & BLUR ? 2 : 1) * (flags & TURNS ? 6 : 4) + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0));
 		while (u2(node + 2) && (int)(u2(node) + u2(node + 2)) <= picture) node += size;
 		active[i].node = node;
-		if (!show(shown + n, use, node, time)) continue;
-		if (n && shape_hides(shown + n)) { shown[0] = shown[n]; n = 0; }
-		n++;
+		if (!show(to, use, node, time)) continue;
+		if (shape_hides(to)) shown = to;
+		to++;
 	}
-	return n;
+	return to - shown;
 }
 
 int shape_moves(int number, float *w, float *h, float *dx, float *dy)

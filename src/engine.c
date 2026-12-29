@@ -95,7 +95,7 @@ static int make_outline(Texture *t, int number)
 {
 	static Shown s; const Shown *const list = &s;
 	float w, h, dx, dy, way; int k, i;
-	if (!shape_moves(number, &w, &h, &dx, &dy) || w > 8 * W || h + 2 * MARGIN > H) return 1;
+	if (shape_moves(number, &w, &h, &dx, &dy) < 10 || w > 8 * W || h + 2 * MARGIN > H) return 1;
 	t->size = LTILE; t->down = dy > dx; t->w = up(w - .1f); t->h = up(h - .1f); way = dy > dx ? dy : dx;
 	s.shape = film + u4(film + 20) + 8 * number; s.flags = OPAQUE; s.colour = 0xffffff; s.places = 1; s.bend = s.fade = 1;
 	for (k = 0; k < SIZES && (!k || longer(way, k - 1)); k++, t->sizes++) {
@@ -182,10 +182,10 @@ static void add_bitmap(const Shown *s, const Texture *t, int mode, float light)
 	const Place *const p = s->at; const int x = down(p->x + .5f), y = down(p->y + .5f); const float du = t->w / p->a, dv = t->h / p->d;
 	add_area(SEES(t->tile[light < 1 && t->sizes > 1]), t->size, MODE_BILINEAR | mode, 0xffffff, light, x, y, down(p->x + p->a + .5f) - x, down(p->y + p->d + .5f) - y, (x + .5f - p->x) * du - .5f, (y + .5f - p->y) * dv - .5f, du, dv);
 }
-/* The outline on its way from p to q, whose blur is one of its sizes. under: 1: so much of what is there is taken away first */
-static void add_way(const Texture *t, const Place *p, const Place *q, float light, int under)
+/* The outline on its way from px, py to qx, qy, whose blur is one of its sizes. under: 1: so much of what is there is taken away first */
+static void add_way(const Texture *t, float px, float py, float qx, float qy, float light, int under)
 {
-	const float way = __builtin_fabsf(t->down ? q->y - p->y : q->x - p->x), x = (p->x + q->x) * .5f, y = (p->y + q->y) * .5f;
+	const float way = __builtin_fabsf(t->down ? qy - py : qx - px), x = (px + qx) * .5f, y = (py + qy) * .5f;
 	float du = 1, dv = 1, w, h, v; int k = 0, i, x1, y0, y1, bytes, tiles, from, to;
 	while (k + 1 < t->sizes && longer(way, k)) k++;
 	if (t->down) dv = 1 / shrinks[k]; else du = 1 / shrinks[k];
@@ -201,10 +201,14 @@ static void add_way(const Texture *t, const Place *p, const Place *q, float ligh
 }
 static void add_outline(const Shown *s, const Texture *t, float light, int under)
 {
-	const Place *const p = s->at;
-	if (s->places < 3 || under) { add_way(t, p, p + s->places - 1, light, under); return; }
-	add_way(t, p, p + 1, light * s->bend, 0); add_way(t, p + 1, p + 2, light * (1 - s->bend), 0);
+	const Place *p = s->at, *const last = p + s->places - 1; int i;
+	if (under || p == last) { add_way(t, p->x, p->y, last->x, last->y, light, under); return; }
+	for (i = 0; p != last; p++, i++) {              /* the halves of a way together are more even than its blur in one */
+		const float part = light * (i ? 1 - s->bend : s->bend) * .5f, x = (p->x + p[1].x) * .5f, y = (p->y + p[1].y) * .5f;
+		add_way(t, p->x, p->y, x, y, part, 0); add_way(t, x, y, p[1].x, p[1].y, part, 0);
+	}
 }
+static int all_over(const Shown *a) { return a->upright && a->places == 1 && a->x0 <= 0 && a->x1 >= W && a->y0 <= 0 && a->y1 >= H; }
 static int meet(const Shown *a, const Shown *b) { return a->x0 < b->x1 && a->x1 > b->x0 && a->y0 < b->y1 && a->y1 > b->y0; }
 
 /* it stands upright in the size that its texture has */
@@ -215,10 +219,14 @@ static int fits(const Shown *s, const Texture *t)
 	return s->colour == 0xffffff;
 }
 INLINE int grey(const Shown *s) { return !((s->colour >> 8 ^ s->colour) & 0xffff); }
-/* It is added to black or white, so nothing has to be taken away from what is there */
-static int on_white(const Shown *s, const Shown *const *list, int n)
+/* An outline may be added to black and white, for then nothing has to be taken away from what is there. And what lies over it is white, too, or all over the picture */
+static int free_of(const Shown *s, int n)
 {
-	while (n--) { const Shown *const a = *list++; if ((a->colour != 0xffffff || a->fade < 1) && meet(a, s)) return 0; }
+	int i;
+	for (i = 0; i < n; i++) {
+		const Shown *const a = shown + i;
+		if (a != s && (a->colour != 0xffffff || a->fade < 1) && !(a->flags & ADDS) && !(a > s && all_over(a)) && meet(a, s)) return 0;
+	}
 	return 1;
 }
 /* The shapes are lines, and what is a texture or has a colour is drawn over them. shortcut: no shape lies over a texture but white ones and those that are all over the picture, and one with a colour is
@@ -232,7 +240,7 @@ void engine_picture(float time, u32 at, int pitch)
 	for (i = 0; i < n; i++) {
 		const Shown *const s = shown + i; const Texture *const t = texture + s->number;
 		const int adds = s->flags & ADDS, outline = t->sizes && !(s->flags & BITMAP) && fits(s, t);
-		if (!grey(s) || s->flags & BITMAP || outline && on_white(s, list, nlist)) {
+		if (!grey(s) || s->flags & BITMAP || outline && free_of(s, n)) {
 			if (s->flags & BITMAP && s->fade < 1) {         /* what is there fades by as much */
 				if (!bare) list[nlist++] = s;
 				for (j = 0; j < nover; j++) share[j] *= 1 - s->fade;
@@ -241,7 +249,7 @@ void engine_picture(float time, u32 at, int pitch)
 			continue;
 		}
 		list[nlist++] = s;
-		if (nover && !adds && s->fade < 1 && s->x0 <= 0 && s->x1 >= W && s->y0 <= 0 && s->y1 >= H) for (j = 0; j < nover; j++) share[j] *= 1 - s->fade;
+		if (!adds && s->fade < 1 && all_over(s)) for (j = 0; j < nover; j++) share[j] *= 1 - s->fade;
 	}
 	if (!bare) lines_draw(list, nlist, to_spans);
 	for (i = 0; i < nover; i++) {
