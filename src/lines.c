@@ -2,10 +2,10 @@
 #include "lines.h"
 
 enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
-#define COPY_WAY 5.f                    /* pixels that an outline moves from one of its copies to the next */
+#define COPY_WAY 10.f                   /* pixels that an outline moves from one of its copies to the next */
 #define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next, */
 #define THIN .4f                        /* or this much of its shorter side, for else there are stripes; but not if there are more shapes than FEW: the time is worth more for rows then */
-enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, SLIGHT = ONE / 256, FEW = 64, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
+enum { MOSTCOPIES = 6, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, SLIGHT = ONE / 256, FEW = 64, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
 
 /* A shape along a line: each ramp adds h from x0 to x1, and the sum is how much it covers there, of ONE */
 typedef struct { int x0, x1, h; } Ramp;
@@ -149,7 +149,7 @@ static int turned(Look *l, int n, int y, int rows, Cover *to)
 /* the ramps, summed up from left to right */
 static int sum_up(Cover *to)
 {
-	static struct { int x, slope; } turn[2 * MOSTRAMPS];
+	static struct { int x, slope; } last[MOSTRAMPS + 1]; static int first[MOSTRAMPS];          /* the slopes that end, from left to right, and that begin */
 	Cover *const was = to;
 	int i, j, c = 0;
 	if (nramps == 2) {              /* a side and the other */
@@ -166,22 +166,22 @@ static int sum_up(Cover *to)
 		to->x = ramp[i].x0; to->c = whole(c); to++;
 		sum = c;
 		if (j > i + 1) {        /* some run at once: how steep it is changes at both ends of each */
-			int at = c << 12, slope = 0, x = ramp[i].x0;
-			for (; i < j; i++) {
-				const int s = (ramp[i].h << 12) / (ramp[i].x1 - ramp[i].x0);
-				int m;
-				sum += ramp[i].h;
-				for (m = 0; m < 2; m++) {
-					const int here = m ? ramp[i].x1 : ramp[i].x0;
-					for (k = n++; k && turn[k - 1].x > here; k--) turn[k] = turn[k - 1];
-					turn[k].x = here; turn[k].slope = m ? -s : s;
+			int at = c << 12, slope = 0, x = ramp[i].x0, begin = i;
+			for (k = i; k < j; k++) {
+				const int x1 = ramp[k].x1, s = first[k] = (ramp[k].h << 12) / (x1 - ramp[k].x0); int m;
+				sum += ramp[k].h;
+				for (m = n++; m && last[m - 1].x > x1; m--) last[m] = last[m - 1];
+				last[m].x = x1; last[m].slope = s;
+			}
+			for (k = 0; k < n; ) {
+				const int starts = begin < j && ramp[begin].x0 <= last[k].x, here = starts ? ramp[begin].x0 : last[k].x;
+				if (here > x) {
+					at += slope * (here - x); x = here;
+					if (x < end) { to->x = x; to->c = whole(at >> 12); to++; }
 				}
+				if (starts) slope += first[begin++]; else slope -= last[k++].slope;
 			}
-			for (k = 0; k < n; k++) {
-				at += slope * (turn[k].x - x); slope += turn[k].slope;
-				if (turn[k].x > x && turn[k].x < end) { to->x = turn[k].x; to->c = whole(at >> 12); to++; }
-				x = turn[k].x;
-			}
+			i = j;
 		} else { sum += ramp[i].h; i++; }
 		c = sum;
 		to->x = end; to->c = i == nramps ? 0 : whole(c); to++;
