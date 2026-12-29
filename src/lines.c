@@ -4,6 +4,7 @@
 enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define COPY_WAY 10.f                   /* pixels that an outline moves from one of its copies to the next */
 #define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next, */
+#define FAINT .15f                      /* of its way: a shape that is smaller is left out if there are more shapes than FEW */
 #define THIN .4f                        /* or this much of its shorter side, for else there are stripes; but not if there are more shapes than FEW: the time is worth more for rows then */
 enum { MOSTCOPIES = 6, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, SLIGHT = ONE / 256, FEW = 64, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
 
@@ -34,6 +35,7 @@ static Point parts[2][MOSTPOINTS + 64];                /* 64: their beginnings d
 static Ramp ramp[MOSTRAMPS];
 static int nramps;
 static Cover covers[MOSTCOVERS]; static int ncovers;
+static int straight;                                     /* so many shapes take a bent way that they are drawn on a straight one, which is half the work */
 static int back;                                         /* the grey of black */
 static u32 dirty;                                       /* the columns that are not as in the row before */
 
@@ -243,10 +245,17 @@ static void add_looks(const Shown *s, Track *t, int few)
 	if (nlooks + 1 + 2 * MOSTLOOKS > MOSTTURNED) return;
 	add_look(s->at, s->at, 0, s->fade);
 	for (i = 0; i + 1 < s->places; i++) {
-		const Place *const p = s->at + i; const float way = way_of(p, p + 1), thin = few ? least(size_of(p->a, p->b), size_of(p->c, p->d)) * THIN : LOOK_WAY, step = thin < 2 ? 2 : least(thin, LOOK_WAY); const int most_ = thin < LOOK_WAY ? MOSTLOOKS : MOSTLOOKS / 2, n = way > step * most_ ? most_ : up(way / step + .01f);
-		for (k = 1; k <= n; k++) add_look(p, p + 1, (float)k / n, (i ? 1 - s->bend : s->bend) * s->fade / n);
+		const Place *const p = s->at + i, *const q = straight ? p + s->places - 1 : p + 1; const float way = way_of(p, q), thin = few ? least(size_of(p->a, p->b), size_of(p->c, p->d)) * THIN : LOOK_WAY, step = thin < 2 ? 2 : least(thin, LOOK_WAY); const int most_ = thin < LOOK_WAY ? MOSTLOOKS : MOSTLOOKS / 2, n = way > step * most_ ? most_ : up(way / step + .01f);
+		for (k = 1; k <= n; k++) add_look(p, q, (float)k / n, (straight ? 1 : i ? 1 - s->bend : s->bend) * s->fade / n);
+		if (straight) break;
 	}
 	t->looks = nlooks - t->first;
+}
+/* so small for its way that it is hardly seen on it */
+static int faint(const Shown *s)
+{
+	const Place *const p = s->at, *const q = p + s->places - 1;
+	return s->places > 1 && !s->number && (size_of(p->a, p->c) < FAINT * __builtin_fabsf(q->x - p->x) || size_of(p->b, p->d) < FAINT * __builtin_fabsf(q->y - p->y));
 }
 static void add_edges(const Shown *s, int owner, const Place *p, const Place *q, float share)
 {
@@ -326,8 +335,8 @@ static void covers_row(Track *t, int y)
 	a = t->shape; now = t->own;
 	nramps = 0;
 	if (t->kind == SWEPT) {
-		const float h = a->fade * ONE;
-		sweep(a->at, a->at + 1, y, rows, a->places == 3 ? h * a->bend : h); if (a->places == 3) sweep(a->at + 1, a->at + 2, y, rows, h * (1 - a->bend));
+		const float h = a->fade * ONE; const int bent = a->places == 3 && !straight;
+		sweep(a->at, a->at + (bent ? 1 : a->places - 1), y, rows, bent ? h * a->bend : h); if (bent) sweep(a->at + 1, a->at + 2, y, rows, h * (1 - a->bend));
 	} else if (t->kind == TURNED) m = turned(look + t->first, t->looks, y, rows, now);
 	else { cross(t, y); now = covers + ncovers; if (ncovers + 4 * nramps > MOSTCOVERS) nramps = 0; }
 	if (nramps && !m) { m = sum_up(now); if (now != t->own) ncovers += m; }
@@ -389,12 +398,15 @@ static void enter(Track *t, int i)
 }
 void lines_draw(const Shown *const *s, int n, int black, int white, To *to)
 {
-	int i, j, y, work = 0, steady, each, gone;
+	int i, j, y, m = 0, work = 0, steady, each, gone;
 	for (i = 0; i < H; i++) { first_shape[i] = first_edge[i] = -1; mark[i] = 0; }
 	back = black; mark[0] = mark[H] = 1; nedges = nlooks = nactive = ncovers = 0; parts[0][0].v = parts[0][1].v = parts[1][0].v = parts[1][1].v = -1;
+	for (i = straight = 0; i < n; i++) straight += s[i]->places == 3;
+	straight = straight > FEW;
 	for (i = 0; i < n; i++) {
-		const Shown *const a = s[i]; Track *const t = track + i;
+		const Shown *const a = s[i]; Track *const t = track + m;
 		int first;
+		if (n > FEW && faint(a)) continue;
 		t->adds = a->flags & ADDS; t->grey = (white - black) / 255 * (a->colour >> 8 & 255) + (t->adds ? 0 : black); t->points = 0; t->cover = 0; t->each = 0; j = 0;
 		if (a->upright && a->places == 1) {             /* the most are like this */
 			const Place *const p = a->at; const int left = (int)(p->x * PIXEL), wide = (int)(p->a * PIXEL), whole_ = a->fade == 1 ? ONE : (int)(a->fade * ONE);
@@ -413,7 +425,7 @@ void lines_draw(const Shown *const *s, int n, int black, int white, To *to)
 			for (j = 1; j < a->places; j++) { top = most(top, a->at[j].y); bottom = least(bottom, a->at[j].y + a->at[j].d); }
 			t->still = within(up(top)); t->moves = within(down(bottom)); j = 4 * a->places - 4;
 			if (t->still >= t->moves) t->still = t->moves = t->end;
-			work += (t->still - first + t->end - t->moves) * a->places;
+			work += (t->still - first + t->end - t->moves) * (straight ? 2 : a->places);
 		} else {
 			t->still = t->moves = t->end;
 			if (!OUTLINED(a)) { t->kind = TURNED; add_looks(a, t, n <= FEW); j = 4 * t->looks + 4; work += (t->end - first) * (t->looks + 1); if (t->looks == 1) t->each = 1; }
@@ -421,19 +433,19 @@ void lines_draw(const Shown *const *s, int n, int black, int white, To *to)
 				t->kind = OUTLINE; t->each = 1; t->first = -1;
 				for (j = i + 1; j < n && !shape_covers(s[j], a); j++) ;                /* it has many edges, so a look is worth it */
 				if (j < n) t->end = first;
-				else if (a->places == 1) add_edges(a, i, a->at, a->at, a->fade * ONE);
-				else { add_edges(a, i, a->at, a->at + 1, a->fade * ONE * a->bend); if (a->places == 3) add_edges(a, i, a->at + 1, a->at + 2, a->fade * ONE * (1 - a->bend)); }
+				else if (a->places == 1) add_edges(a, m, a->at, a->at, a->fade * ONE);
+				else { add_edges(a, m, a->at, a->at + 1, a->fade * ONE * a->bend); if (a->places == 3) add_edges(a, m, a->at + 1, a->at + 2, a->fade * ONE * (1 - a->bend)); }
 				j = 0;
 			}
 		}
 		ncovers += j; if (ncovers > MOSTCOVERS - 8) { ncovers -= j; t->end = first; }
 	known:
-		t->due = first;
+		t->due = first; m++;
 	}
 	COUNT(C_EDGES, nedges); COUNT(C_LOOKS, nlooks); COUNT(C_WORK, work);
-	each = 1 + work / WORK; if (each > MOSTROWS) each = MOSTROWS;
+	each = n > FEW ? 1 + work / (WORK * 2 / 3) : 1 + work / WORK; j = n > FEW ? 2 * MOSTROWS : MOSTROWS; if (each > j) each = j;           /* many shapes cost time themselves, so that less is left for rows */
 	steady = ncovers;
-	for (i = 0; i < n; i++) {
+	for (i = m; i--; ) {                            /* the lists begin with the last one, and so they are in order */
 		Track *const t = track + i;
 		if (!t->each) {         /* all of them in the same rows, for each row in which one changes is a new line */
 			t->each = each; t->due -= t->due % each; t->end += each - 1 - (t->end + each - 1) % each; t->still += each - 1 - (t->still + each - 1) % each; t->moves -= t->moves % each;
