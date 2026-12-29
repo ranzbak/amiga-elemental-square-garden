@@ -217,7 +217,7 @@ static Point *lay(const Point *p, Point *o, const Cover *s, const Cover *last, i
 	return o;
 }
 /* ------------------------------------------------------------------ a picture */
-static void add_look(const Place *p, const Place *q, float f, float share, int row)
+static void add_look(const Place *p, const Place *q, float f, float share)
 {
 	const float x = mix(p->x, q->x, f), y = mix(p->y, q->y, f), a = mix(p->a, q->a, f), b = mix(p->b, q->b, f), c = mix(p->c, q->c, f), d = mix(p->d, q->d, f);
 	const float X[4] = { x, x + a, x + a + c, x + c }, Y[4] = { y, y + b, y + b + d, y + d };
@@ -226,7 +226,7 @@ static void add_look(const Place *p, const Place *q, float f, float share, int r
 	for (i = 1; i < 4; i++) if (Y[i] < Y[top]) top = i;
 	for (i = k = 0; i < 4; i++) { const int j = top + i * right & 3; l->x[i] = X[j]; l->y[i] = Y[j]; if (l->y[i] > l->y[k]) k = i; }
 	l->bottom = k; l->whole = (int)(share * ONE); l->still = within(up(l->y[0])); l->moves = within(down(l->y[k]));
-	for (k = 0; k < 2; k++) { l->at[k] = 0; side_at(l, k, row); }
+	l->at[0] = l->at[1] = 0;
 }
 /* the furthest that a corner goes */
 static float way_of(const Place *p, const Place *q)
@@ -236,15 +236,15 @@ static float way_of(const Place *p, const Place *q)
 		most(most(__builtin_fabsf(x + c), __builtin_fabsf(y + d)), most(__builtin_fabsf(x + a + c), __builtin_fabsf(y + b + d))));
 }
 INLINE float size_of(float x, float y) { return __builtin_fabsf(x) + __builtin_fabsf(y); }
-static void add_looks(const Shown *s, Track *t, int row, int few)
+static void add_looks(const Shown *s, Track *t, int few)
 {
 	int i, k;
 	t->first = nlooks; t->looks = 0;
 	if (nlooks + 1 + 2 * MOSTLOOKS > MOSTTURNED) return;
-	add_look(s->at, s->at, 0, s->fade, row);
+	add_look(s->at, s->at, 0, s->fade);
 	for (i = 0; i + 1 < s->places; i++) {
 		const Place *const p = s->at + i; const float way = way_of(p, p + 1), thin = few ? least(size_of(p->a, p->b), size_of(p->c, p->d)) * THIN : LOOK_WAY, step = thin < 2 ? 2 : least(thin, LOOK_WAY); const int most_ = thin < LOOK_WAY ? MOSTLOOKS : MOSTLOOKS / 2, n = way > step * most_ ? most_ : up(way / step + .01f);
-		for (k = 1; k <= n; k++) add_look(p, p + 1, (float)k / n, (i ? 1 - s->bend : s->bend) * s->fade / n, row);
+		for (k = 1; k <= n; k++) add_look(p, p + 1, (float)k / n, (i ? 1 - s->bend : s->bend) * s->fade / n);
 	}
 	t->looks = nlooks - t->first;
 }
@@ -416,7 +416,7 @@ void lines_draw(const Shown *const *s, int n, int black, int white, To *to)
 			work += (t->still - first + t->end - t->moves) * a->places;
 		} else {
 			t->still = t->moves = t->end;
-			if (!OUTLINED(a)) { t->kind = TURNED; add_looks(a, t, first, n <= FEW); j = 4 * t->looks + 4; work += (t->end - first) * (t->looks + 1); if (t->looks == 1) t->each = 1; }
+			if (!OUTLINED(a)) { t->kind = TURNED; add_looks(a, t, n <= FEW); j = 4 * t->looks + 4; work += (t->end - first) * (t->looks + 1); if (t->looks == 1) t->each = 1; }
 			else {
 				t->kind = OUTLINE; t->each = 1; t->first = -1;
 				for (j = i + 1; j < n && !shape_covers(s[j], a); j++) ;                /* it has many edges, so a look is worth it */
@@ -428,14 +428,20 @@ void lines_draw(const Shown *const *s, int n, int black, int white, To *to)
 		}
 		ncovers += j; if (ncovers > MOSTCOVERS - 8) { ncovers -= j; t->end = first; }
 	known:
-		t->due = first; t->next = first_shape[first]; first_shape[first] = i;
+		t->due = first;
 	}
 	COUNT(C_EDGES, nedges); COUNT(C_LOOKS, nlooks); COUNT(C_WORK, work);
 	each = 1 + work / WORK; if (each > MOSTROWS) each = MOSTROWS;
 	steady = ncovers;
 	for (i = 0; i < n; i++) {
 		Track *const t = track + i;
-		if (!t->each) t->each = each;
+		if (!t->each) {         /* all of them in the same rows, for each row in which one changes is a new line */
+			t->each = each; t->due -= t->due % each; t->end += each - 1 - (t->end + each - 1) % each; t->still += each - 1 - (t->still + each - 1) % each; t->moves -= t->moves % each;
+			if (t->end > H) t->end = H;
+			if (t->still >= t->moves) t->still = t->moves = t->end;
+		}
+		if (t->kind == TURNED) for (j = 0; j < t->looks; j++) { side_at(look + t->first + j, 0, t->due); side_at(look + t->first + j, 1, t->due); }
+		t->next = first_shape[t->due]; first_shape[t->due] = i;
 		for (y = t->due; y < t->still; y += t->each) mark[y] = 1;
 		for (y = t->moves; y < t->end; y += t->each) mark[y] = 1;
 		mark[t->still] = mark[t->end] = 1;
