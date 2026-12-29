@@ -26,17 +26,26 @@ What the engine gets has no compositions, parents, masks or easing: the converte
 What the film shows and what the camera's shutter does to it (motion blur: how long it is open) come from the project too.
 
 ## The engine
-- Each picture is a list of shapes in order. It is opaque black and white mostly, so per row it is a list of spans, and only spans that differ from what that screen buffer shows are written.
-- Upright rectangles are the common case and get their own way. Turned squares and outlines go through the edge walker.
-- Motion blur: a moved edge is a ramp over the way it covered while the shutter was open. For upright edges that is exact. For large turns it is a few pictures averaged.
-- AGA: 4 bitplanes of greys; the two parts with colour get a palette of their own. The OS is off, and comes back at the end.
-- The Honig 3D engine is not used at first. Pictures where all moves are measured before that is decided.
-Taken from Masagin (`../masagin`): the Amiga program, sound, c2p, AMMX macros, bench, tests. See its docs/reuse.md.
+Paul, 2026-12-29: use the Honig 3D engine from the beginning, and keep the CPU's copy routines as a backup.
+
+One list of shapes for a picture, two ways to draw it:
+1. **Honig 3D engine** (RTG, if the board has it): it draws the whole picture on the card, shapes in order from the back.
+   - Flat areas are runs of a one-colour texture; greys are one small texture each.
+   - Motion blur is a texture with a ramp, stretched over the way that an edge covered while the shutter was open; at upright edges that is exact.
+   - Turned squares and outlines are textures with soft edges, or runs from the edge walker for large flat ones, whichever has fewer clocks.
+   - The donut and the cheese are textures.
+   - It can copy, add and multiply only, as Maggie 3D does. A shape with opacity is a multiply and an add.
+2. **CPU** (no engine, `NOHONIG`, a screen in PC byte order, and always on AGA): the same list as spans, in bands, and Masagin's copy routines, AMMX or C, that send only what this screen buffer does not show yet.
+A picture is drawn by one of them, never by both in turns: for 1.2 ms after a job of the engine the CPU's stores go to memory (measured on the board, Masagin's docs/board.md, CardCost).
+From the same table: the engine takes 24, 45, 175 and 869 clocks for a run of 8, 32, 128 and 640 pixels of one colour. So long runs are cheap and short ones are not: what it draws is chosen by counted clocks, and what does not change since this buffer's last picture is left out if that is less.
+If the engine does not end, the CPU goes on with the next picture and STATS says so (Masagin: `honig_run()`).
+- AGA: the engine cannot reach chip RAM, so the CPU draws. 4 bitplanes of greys; the two parts with colour get a palette of their own. The OS is off, and comes back at the end.
+Taken from Masagin (`../masagin`, the engine's part from its branch `honig`: src/honig.c, tools/honig): the Amiga program, sound, copy routines, c2p, AMMX macros, bench, tests. See its docs/reuse.md.
 
 ## How we know that it is right
 1. The PC draws the film from squares.dat; each picture is compared with the 60 fps film. The easing between keys is the risk, and this shows it.
-2. The 68k code gives the same pictures as the PC's, with and without AMMX.
+2. The 68k code gives the same pictures as the PC's: CPU with and without AMMX, and the engine's with the model of it that Masagin has. Engine and CPU may differ at soft edges; how much is measured.
 3. Speed: simulated first, then on the board. Only the board's figures count.
 
 ## Order
-E01 converter and shape data, E02 PC renderer and comparison, E03 engine for the 68k, E04 Amiga program RTG, E05 AGA, E06 sound, E07 board run.
+E01 converter and shape data, E02 PC renderer and comparison, E03 drawing with the Honig 3D engine (with its model on the PC), E04 the CPU's way, E05 Amiga program RTG, E06 AGA, E07 sound, E08 board run.
