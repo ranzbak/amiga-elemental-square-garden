@@ -55,13 +55,13 @@ def turns(chain, ts):
     return found
 
 
-def way(chain, ts, base, whole, clips, name):
+def way(chain, ts, base, whole, clips):
     """Places at shutter open, at the worst bend, and at close, with the share of the time before the bend; and does it
     bend at all? None if the shape is outside its composition."""
     if not any(lv.blur for lv in chain):
-        m = crop(place(chain, ts, 0), base, whole, clips, name)
+        m = crop(place(chain, ts, 0), base, whole, clips)
         return m and ([m] * 3, WEIGHT, False)
-    at = lambda s: crop(place(chain, ts, s), base, whole, clips, name)
+    at = lambda s: crop(place(chain, ts, s), base, whole, clips)
     ends = [at(s) for s in SHUTTER]
     if None in ends:
         return None
@@ -86,42 +86,95 @@ def product(ms):
     return m
 
 
-def crop(ms, base, whole, clips, name):
+def window(comp, mask):
+    """What a composition shows: rectangles in its own pixels; four around the hole for an inverted mask"""
+    w, h = comp.w, comp.h
+    if not mask:
+        return [(0, 0, w, h)]
+    x0, y0, x1, y1 = box(flatten.scaled(mask['ADBE Mask Shape'].outlines[0], w, h))
+    x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, w), min(y1, h)
+    if not mask['mkif'][0]:
+        return [(x0, y0, x1, y1)]
+    return [(0, 0, x0, h), (x1, 0, w, h), (x0, 0, x1, y0), (x0, y1, x1, h)]
+
+
+def crop(ms, base, whole, clips):
     """The shape's matrix after its compositions have cut it off at their edges, or None if nothing is left.
-    A full square stays one if it stands upright in the composition; other shapes are kept or dropped as a whole."""
+    Only a full square that stands upright is cut here, trim() does the others."""
     m = base
     done = len(ms)
     for n, comp, mask in sorted(clips, key=lambda c: -c[0]):
         m, done = mul(product(ms[n:done]), m), n
         x0, y0, x1, y1 = box(corners(m))
-        w = [0, 0, comp.w, comp.h]
-        inverted = False
-        if mask:
-            q = box(flatten.scaled(mask['ADBE Mask Shape'].outlines[0], comp.w, comp.h))
-            if mask['mkif'][0]:
-                inverted = True
-            else:
-                w = [max(w[0], q[0]), max(w[1], q[1]), min(w[2], q[2]), min(w[3], q[3])]
-        if inverted:
-            if x0 >= q[0] and x1 <= q[2] and y0 >= q[1] and y1 <= q[3]:
-                return None
-            if x1 > q[0] and x0 < q[2] and y1 > q[1] and y0 < q[3]:
-                cut[name + ' (inverted mask)'] = cut.get(name + ' (inverted mask)', 0) + 1
-        if x0 >= w[0] and y0 >= w[1] and x1 <= w[2] and y1 <= w[3]:
+        w = window(comp, mask)
+        if len(w) > 1 or x0 >= w[0][0] and y0 >= w[0][1] and x1 <= w[0][2] and y1 <= w[0][3] or covers(ms[:n], w[0]):
             continue
-        screen = box(corners(mul(product(ms[:n]), flatten.rect(*w))))
-        if screen[0] <= 0 and screen[1] <= 0 and screen[2] >= W and screen[3] >= H:
-            continue
+        w = w[0]
         if whole and is_upright(m):     # outside it is left with no width at the edge
             m = flatten.rect(*[min(max(v, w[i]), w[i+2]) for v, i in ((x0, 0), (y0, 1), (x1, 0), (y1, 1))])
         elif x0 >= w[2] or y0 >= w[3] or x1 <= w[0] or y1 <= w[1]:
             return None
-        else:
-            cut[name] = cut.get(name, 0) + 1
     return mul(product(ms[:done]), m)
 
 
-cut = {}
+def covers(ms, w):
+    x0, y0, x1, y1 = box(corners(mul(product(ms), flatten.rect(*w))))
+    return x0 <= 0 and y0 <= 0 and x1 >= W and y1 >= H
+
+
+def cut(polygon, axis, limit, sign):
+    """The part of a polygon on one side of an upright or level line"""
+    r = []
+    for p, q in zip(polygon, polygon[1:] + polygon[:1]):
+        a, b = (p[axis] - limit) * sign, (q[axis] - limit) * sign
+        if a >= 0:
+            r.append(p)
+        if a * b < 0:
+            r.append(tuple(u + (v-u) * a/(a-b) for u, v in zip(p, q)))
+    return r
+
+
+def inside(polygons, w):
+    r = []
+    for p in polygons:
+        for axis, limit, sign in ((0, w[0], 1), (1, w[1], 1), (0, w[2], -1), (1, w[3], -1)):
+            p = cut(p, axis, limit, sign) if p else p
+        if p:
+            r.append(p)
+    return r
+
+
+def moved(m, polygons):
+    a, b, c, d, x, y = m
+    return [[(a*u + c*v + x, b*u + d*v + y) for u, v in p] for p in polygons]
+
+
+def area(polygons):
+    return sum(a[0]*b[1] - b[0]*a[1] for p in polygons for a, b in zip(p, p[1:] + p[:1])) / 2
+
+
+def trim(ms, base, polygons, clips):
+    """The outline without what its compositions cut off, or None if that does not change the picture"""
+    result = None
+    for n, comp, mask in sorted(clips, key=lambda c: -c[0]):
+        m, out = mul(product(ms[n:]), base), product(ms[:n])
+        ws = window(comp, mask)
+        p = moved(m, polygons)
+        x0, y0, x1, y1 = box(sum(p, []))
+        if len(ws) == 1 and (x0 >= ws[0][0] and y0 >= ws[0][1] and x1 <= ws[0][2] and y1 <= ws[0][3] or covers(ms[:n], ws[0])):
+            continue
+        q = [c for w in ws for c in inside(p, w)]
+        seen = lambda c: area(inside(moved(out, c), (0, 0, W, H)))
+        if abs(seen(p) - seen(q)) < 0.5:
+            continue
+        a, b, c, d, x, y = m
+        e = a*d - b*c
+        polygons = result = moved((d/e, -b/e, -c/e, a/e, (c*y - d*x)/e, (b*x - a*y)/e), q)
+        if not result:
+            return []
+    return result
+
+
 DBG = open('build/names.txt', 'w')
 
 
@@ -150,6 +203,9 @@ class Shapes:
             self.known[key] = len(self.all)
             self.all.append(unit)
         return self.known[key], flatten.rect(x0, y0, x1, y1)
+
+    def polygons(self, number):
+        return [[(x/16384, y/16384) for x, y in c] for c in self.all[number]] or [[(0, 0), (1, 0), (1, 1), (0, 1)]]
 
 
 def oriented(c, all_):
@@ -219,7 +275,7 @@ def main(project, bitmaps, film, out):
         def close():
             nonlocal rows, bent
             if rows:
-                uses.append((number, look, first, rows, bent))
+                uses.append((look, first, rows, bent))
                 print(len(uses)-1, [l.id for l in layers], file=DBG)
             rows, bent = [], False
         number, base, last_scale = 0, UNIT, None
@@ -246,13 +302,21 @@ def main(project, bitmaps, film, out):
                 g = flatten.tint(l, lv.inner(ts[chain.index(lv)]))
                 if g:
                     col = tuple(g(x) for x in col)
-            w = way(chain, ts, base, number == 0, clips,
-                    chain[-1].layer.name if hasattr(chain[-1], 'layer') else str(layers[-1].id))
+            w = way(chain, ts, base, number == 0, clips)
             if not w:
                 close()
                 continue
             m, weight, bends = w
-            stands = number == 0 and all(map(is_upright, m))
+            n = number
+            if clips and not (number == 0 and all(map(is_upright, m))):
+                left = trim(place(chain, ts, MIDDLE), base, shapes.polygons(number), clips)
+                if left is not None:
+                    if not left:
+                        close()
+                        continue
+                    n, part = shapes.add(left)
+                    m = [mul(q, part) for q in m]
+            stands = n == 0 and all(map(is_upright, m))
             if stands:
                 m = [upright(q) for q in m]
             pts = sum(map(corners, m), [])
@@ -260,7 +324,7 @@ def main(project, bitmaps, film, out):
             if o <= 0 or x1 <= 0 or y1 <= 0 or x0 >= W or y0 >= H or x1-x0 < 1e-3 or y1-y0 < 1e-3:
                 close()
                 continue
-            k = tuple(round(min(max(x, 0), 1) * 255) for x in col), any(l.mode == 4 for l in layers), stands
+            k = tuple(round(min(max(x, 0), 1) * 255) for x in col), any(l.mode == 4 for l in layers), stands, n
             if rows and k != look:
                 close()
             if not rows:
@@ -272,14 +336,12 @@ def main(project, bitmaps, film, out):
     write(out, shapes, uses, end)
     for u in sorted(flatten.unsupported):
         print('NOT SUPPORTED:', u)
-    for n, c in cut.items():
-        print('NOT CUT at the edge of its composition:', n, c, 'pictures')
 
 
 def write(out, shapes, uses, end):
     table, tracks, total = [], bytearray(), 0
     fix = lambda x: round(x * 65536)
-    for number, (colour, adds, stands), first, rows, bent in uses:
+    for (colour, adds, stands, number), first, rows, bent in uses:
         v = np.array(rows)
         # the corners decide how far a track may be off
         c = np.concatenate([x for q in (v[:, 0:6], v[:, 6:12], v[:, 12:18])
