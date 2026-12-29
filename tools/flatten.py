@@ -18,7 +18,7 @@ def group(g, name):
 
 
 def own_time(l, t):
-    return (t - l.start) / l.stretch
+    return (t - l.start) / l.stretch - (2/60 if l.stretch < 0 else 0)
 
 
 class Level:
@@ -206,7 +206,7 @@ def solid(l, src, masks):
                 t = t * s.rate + 1e-5
                 j = max([0] + [i for i, k in enumerate(s.keys) if k.t <= t])
                 n = min(j + 1, len(b) - 1)
-                f = motion.ease(s.keys[j], s.keys[n], 0, 0.0, 1.0, t) if n > j and t > s.keys[j].t else 0.0
+                f = motion.ease(s.keys[j], s.keys[n], 0, 0.0, 1.0, t, s.rate) if n > j and t > s.keys[j].t else 0.0
                 x = [p + (q-p)*f for p, q in zip(b[j], b[n])]
             g = motion.value(grow, t)[0] if grow else 0
             return clamp(x[0]-g, w), clamp(x[1]-g, h), clamp(x[2]+g, w), clamp(x[3]+g, h)

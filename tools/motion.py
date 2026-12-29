@@ -19,16 +19,16 @@ def solve(x1, x2, x):
     return (lo + hi) / 2
 
 
-def ease(k0, k1, i, v0, v1, t):
-    """Component i between two keys, from v0 to v1, at time t."""
+def ease(k0, k1, i, v0, v1, t, rate):
+    """Component i between two keys, from v0 to v1, at time t. Speeds are per unit of the layer's own time."""
     dt = k1.t - k0.t
     x = (t - k0.t) / dt
     lin0, lin1 = k0.ease == 1, k1.ease_in == 1
     if lin0 and lin1:
         return v0 + (v1 - v0) * x
     mean = (v1 - v0) / dt
-    so, io = (mean, 1/6) if lin0 else (k0.so[i], k0.io[i])
-    si, ii = (mean, 1/6) if lin1 else (k1.si[i], k1.ii[i])
+    so, io = (mean, 1/6) if lin0 else (k0.so[i] / rate, k0.io[i])
+    si, ii = (mean, 1/6) if lin1 else (k1.si[i] / rate, k1.ii[i])
     u = solve(io, 1 - ii, x)
     return bezier(v0, v0 + so*io*dt, v1 - si*ii*dt, v1, u)
 
@@ -63,9 +63,9 @@ def value(p, t):
     if k0.ease == 3:
         return k0.v
     if not p.spatial:
-        return [ease(k0, k1, i, k0.v[i], k1.v[i], t) for i in range(p.n)]
+        return [ease(k0, k1, i, k0.v[i], k1.v[i], t, p.rate) for i in range(p.n)]
     pts, l = path(k0, k1)
-    s = min(max(ease(k0, k1, 0, 0.0, l[-1], t), 0.0), l[-1])
+    s = min(max(ease(k0, k1, 0, 0.0, l[-1], t, p.rate), 0.0), l[-1])
     lo, hi = 0, len(l) - 1
     while hi - lo > 1:
         m = (lo + hi) // 2

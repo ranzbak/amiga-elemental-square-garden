@@ -40,7 +40,7 @@ def places(chain, ts):
             if lv.blur is not None:
                 blur = lv.blur
             ms.append(lv.matrix(t + wait if blur else t))
-            wait = lv.inner(t + wait) - lv.inner(t)
+            wait = abs(lv.inner(t + wait) - lv.inner(t))
         out.append(ms)
     return out * (3 if len(out) == 1 else 1)
 
@@ -75,13 +75,13 @@ def crop(ms, base, whole, clips, name):
                 cut[name + ' (inverted mask)'] = cut.get(name + ' (inverted mask)', 0) + 1
         if x0 >= w[0] and y0 >= w[1] and x1 <= w[2] and y1 <= w[3]:
             continue
-        if x0 >= w[2] or y0 >= w[3] or x1 <= w[0] or y1 <= w[1]:
-            return None
         screen = box(corners(mul(product(ms[:n]), flatten.rect(*w))))
         if screen[0] <= 0 and screen[1] <= 0 and screen[2] >= W and screen[3] >= H:
             continue
-        if whole and is_upright(m):
-            m = flatten.rect(max(x0, w[0]), max(y0, w[1]), min(x1, w[2]), min(y1, w[3]))
+        if whole and is_upright(m):     # outside it is left with no width at the edge
+            m = flatten.rect(*[min(max(v, w[i]), w[i+2]) for v, i in ((x0, 0), (y0, 1), (x1, 0), (y1, 1))])
+        elif x0 >= w[2] or y0 >= w[3] or x1 <= w[0] or y1 <= w[1]:
+            return None
         else:
             cut[name] = cut.get(name, 0) + 1
     return mul(product(ms[:done]), m)
