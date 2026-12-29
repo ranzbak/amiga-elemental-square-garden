@@ -12,7 +12,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from original import PARTS, PICTURES
 
 NAMES = 'rows lays ramps columns work spans edges looks shapes areas'.split()
-FRAME = 113.44e6 / 60
+CLOCK = 113.44e6
+SLOWER = 1.22                               # the board against the simulator, for the CPU's part: measured with Masagin
 
 
 def main(play, data, clocks):
@@ -28,11 +29,11 @@ def main(play, data, clocks):
     print('clocks for each: ' + ', '.join('%s %.0f' % x for x in zip(NAMES + ['picture'], weights)))
     cpu[at] = real
     both = cpu + engine
-    print('\nmillions of clocks (a 60th of a second is %.2f)        engine                  CPU                  both          over that' % (FRAME / 1e6))
-    print('part                  pictures' + 3 * '    50 %   95 %  worst' + '   pictures      %  worst at')
+    print('\nmillions of clocks          engine                  CPU                  both       worst   % of the pictures in time: 50/s  60/s; if the CPU takes %.2f times as long: 50/s  60/s' % SLOWER)
+    print('part                  pictures' + 3 * '    50 %   95 %  worst' + '      at')
     for (start, name), (end, _) in zip(PARTS + [(0, 'whole film')], PARTS[1:] + 2 * [(PICTURES, '')]):
-        print('%-21s %4d-%4d' % (name, start, end - 1) + ''.join(' %7.2f %6.2f %6.2f' % (*np.percentile(x[start:end], (50, 95)) / 1e6, x[start:end].max() / 1e6) for x in (engine, cpu, both))
-              + ' %10d %6.1f %9d' % ((both[start:end] > FRAME).sum(), 100 * (both[start:end] > FRAME).mean(), start + both[start:end].argmax()))
-
+        part = slice(start, end)
+        print('%-21s %4d-%4d' % (name, start, end - 1) + ''.join(' %7.2f %6.2f %6.2f' % (*np.percentile(x[part], (50, 95)) / 1e6, x[part].max() / 1e6) for x in (engine, cpu, both)) + ' %7d' % (start + both[part].argmax())
+              + ''.join(' %7.1f' % (100 * (engine[part] + by * cpu[part] <= CLOCK / rate).mean()) for by in (1, SLOWER) for rate in (50, 60)))
 
 main(*sys.argv[1:])
