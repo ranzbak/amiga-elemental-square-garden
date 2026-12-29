@@ -24,11 +24,11 @@ INLINE u32 u4(const u8 *p) { return u2(p) << 16 | u2(p + 2); }
 typedef struct { float x, y, a, d, b, c; } Place;
 typedef struct {
 	const Place *at;                /* where it is when the shutter opens, bends and closes: one place if it does not move */
-	int number, flags;              /* of the shape; the use's */
 	u32 colour;
-	s16 places, upright;            /* upright: a square or a bitmap that stands upright at all its places, a and d not negative */
-	float bend, fade;               /* with 3 places: the part of the time before the second one; opacity */
+	float fade, bend;               /* opacity; with 3 places: the part of the time before the second one */
 	float x0, x1, y0, y1;           /* the box around all of them */
+	u16 number, until;              /* of the shape; until: for shapes.c alone, as seen: it stays as it is up to this picture */
+	u8 flags, places, upright, seen;        /* the use's flags; upright: a square or a bitmap that stands upright at all its places, a and d not negative; seen: 0, 1, 2: it hides all that is before it */
 } Shown;
 /* a shape in the file: its offset, contours, points. The first one is the square, all others that are no bitmaps are outlines */
 #define SHAPE(s) (film + u4(film + 20) + 8 * (s)->number)
@@ -40,8 +40,10 @@ extern int film_pictures;
 int shapes_open(const void *dat, u32 size);     /* 0: this is not the file */
 int shapes_at(float time);              /* what is there at this time, in 1/60 s: gives how many in shown */
 int shape_hides(const Shown *s);        /* nothing under it can be seen */
-/* An outline that is white and upright: its size when it is first, in pixels, and for how many pictures it is there in that size; and the longest ways across and down while the shutter is open */
-int shape_moves(int number, float *w, float *h, float *dx, float *dy);
+/* An outline that is white and upright: its size when it is first, in pixels, and for how many pictures it is there in that size; the longest ways across and down while the shutter is open; and
+   where it stands the longest */
+typedef struct { float w, h, dx, dy, x, y; int pictures; } Moves;
+Moves shape_moves(int number);
 
 #ifdef HOST                             /* what a picture asks of the CPU: tools/costs.py makes clocks of it */
 enum { C_ROWS, C_LAYS, C_RAMPS, C_COLUMNS, C_WORK, C_SPANS, C_EDGES, C_LOOKS, C_SHAPES, C_AREAS, COUNTS };

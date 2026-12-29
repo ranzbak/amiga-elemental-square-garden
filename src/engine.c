@@ -6,9 +6,9 @@
 enum { MODE_BILINEAR = 1, MODE_16BIT = 4, MODE_ADD = 0x40, MODE_MULTIPLY = 0x80, MODE_CLAMP = 0x100 };
 enum { MOSTSPANS = 40960, MOSTBANDS = W / COLUMN * H, MOSTAREAS = 256 };
 
-/* Pixels side by side: the light's upper ten bits, how many, and what a pixel adds to the light. It is small because the CPU's cache is: what does not stay in it costs 9 clocks a byte */
+/* Pixels side by side: the light's upper nine bits, how many, and what a pixel adds to the light. It is small because the CPU's cache is: what does not stay in it costs 9 clocks a byte */
 typedef u32 Span;
-enum { SPAN = 16, N_OF_SPAN = 63 };
+enum { SPAN = 16, N_OF_SPAN = 127 };
 /* the same spans for some rows of a column of the lines; at: y * 32 + column */
 typedef struct { u16 at, rows, from, n; } Band;
 /* a rectangle of a texture, or of white in some colour. u, v at its first pixel, 8.24; rows go down in the texture by dv */
@@ -26,7 +26,7 @@ enum { MARGIN = 2, LTILE = 9, INNER = (1 << LTILE) - 2, SIZES = 13 };
 static const float shrinks[SIZES] = { 1, 1, 1.4142136f, 2, 2.8284271f, 4, 5.6568542f, 8, 11.313708f, 16, 22.627417f, 32, 45.254834f };
 /* All but the first are the mean of two texels, and the filter mixes two again: about even blur over the square root of 6 texels. The first one for ways that are shorter than that and half a step more */
 INLINE int longer(float way, int k) { return way > (k ? shrinks[k] * 2.9f : 1.6f); }
-typedef struct { u8 *tile[SIZES]; s16 sizes, size, w, h, down; } Texture;       /* size: 1 << size texels a side; w, h: texels of the first one; down: it goes up and down */
+typedef struct { u8 *tile[SIZES]; s16 sizes, size, down; float w, h, x, y; } Texture;    /* size: 1 << size texels a side; w, h: texels of the first one; down: it goes up and down; x, y: see make_outline */
 static Texture *texture;
 static void *(*room)(u32 bytes);
 
@@ -103,9 +103,10 @@ static void to_tile(const Point *p, int x, int y)
 static int make_outline(Texture *t, int number)
 {
 	static Shown s; static Place p; const Shown *const list = &s;
-	float w, h, dx, dy, way; int k, i;
-	if (shape_moves(number, &w, &h, &dx, &dy) < 10 || w > 8 * W || h + 2 * MARGIN > H) return 1;
-	t->size = LTILE; t->down = dy > dx; t->w = up(w - .1f); t->h = up(h - .1f); way = dy > dx ? dy : dx;
+	const Moves m = shape_moves(number); const float way = most(m.dx, m.dy); int k, i;
+	if (m.pictures < 10 || m.w > 8 * W || m.h + 2 * MARGIN > H) return 1;
+	t->size = LTILE; t->down = m.dy > m.dx; t->w = m.w; t->h = m.h;
+	t->x = m.x - down(m.x); t->y = m.y - down(m.y);         /* the first one is made so far off the texels as it stands off the pixels, and is sharp there */
 	s.number = number; s.at = &p; s.flags = OPAQUE; s.colour = 0xffffff; s.places = 1; s.bend = s.fade = 1;
 	for (k = 0; k < SIZES && (!k || longer(way, k - 1)); k++, t->sizes++) {
 		const float by = 1 / shrinks[k], a = t->down ? t->w : t->w * by, d = t->down ? t->h * by : t->h;
@@ -113,7 +114,7 @@ static int make_outline(Texture *t, int number)
 		mean = k ? 1 + t->down : 0;
 		if (!(t->tile[k] = room(2 * tiles * bytes))) return 0;
 		for (i = 0; i < tiles; i++) {
-			p.x = MARGIN - i * INNER - (mean == 1 ? .5f : 0); p.y = MARGIN - (mean == 2 ? .5f : 0); p.a = a; p.d = d; s.y0 = p.y; s.y1 = s.y0 + d;
+			p.x = MARGIN - i * INNER - (mean == 1 ? .5f : 0) + (k ? 0 : t->x); p.y = MARGIN - (mean == 2 ? .5f : 0) + (k ? 0 : t->y); p.a = a; p.d = d; s.y0 = p.y; s.y1 = s.y0 + d;
 			tile_at = t->tile[k] + i * bytes; tile_end = tile_at + bytes; tile_y = 0;
 			lines_draw(&list, 1, to_tile); tile_rows(H);
 		}
@@ -154,7 +155,7 @@ static void to_spans(const Point *p, int x, int y)
 	if (nspans + COLUMN > MOSTSPANS) return;
 	if (*open) (*open)->rows = y - ((*open)->at >> 5);
 	*open = b; b->at = y << 5 | x >> LCOLUMN;
-#define PUT() (*s++ = (u32)was << 16 & 0xffc00000 | n << SPAN | change & 0xffff)
+#define PUT() (*s++ = (u32)was << 16 & 0xff800000 | n << SPAN | change & 0xffff)
 	for (; x < end; p++) {
 		int to = p[1].x + PIXEL / 2 - 1 >> 8, k, v = p->v, step = 0;
 		if (to > end) to = end;
@@ -166,7 +167,7 @@ static void to_spans(const Point *p, int x, int y)
 			if (k > 1) step = by + 32 >> 6;
 		}
 		v += ROUND << 8; if (v > FULL) v = FULL;
-		if (step > 0 && v + step * (k - 1) > 0xffc0) v = 0xffc0 - step * (k - 1);
+		if (step > 0 && v + step * (k - 1) > 0xff80) v = 0xff80 - step * (k - 1);
 		if (n && !change && !step && v - was < SAME && was - v < SAME) n += k;
 		else if (n == 1 && k == 1) { change = v - was; n = 2; }         /* any two pixels are even */
 		else { if (n) PUT(); was = v; n = k; change = step; }
@@ -198,11 +199,12 @@ static void add_bitmap(const Shown *s, const Texture *t, int mode, float light)
 /* The outline on its way from px, py to qx, qy, whose blur is one of its sizes. under: 1: so much of what is there is taken away first */
 static void add_way(const Texture *t, float px, float py, float qx, float qy, float light, int under)
 {
-	const float way = __builtin_fabsf(t->down ? qy - py : qx - px), x = (px + qx) * .5f, y = (py + qy) * .5f;
-	float du = 1, dv = 1, w, h, v; int k = 0, i, x1, y0, y1, bytes, tiles, from, to;
+	const float way = __builtin_fabsf(t->down ? qy - py : qx - px);
+	float x = (px + qx) * .5f, y = (py + qy) * .5f, du = 1, dv = 1, w, h, v; int k = 0, i, x1, y0, y1, bytes, tiles, from, to;
 	while (k + 1 < t->sizes && longer(way, k)) k++;
 	if (t->down) dv = 1 / shrinks[k]; else du = 1 / shrinks[k];
 	w = t->w * du; h = t->h * dv; bytes = (up(h) + 2 * MARGIN + 7 >> 2) << LTILE + 1; tiles = (up(w) + 2 * MARGIN + INNER - 1) / INNER;
+	if (!k) { x -= t->x; y -= t->y; w++; h++; }
 	x1 = down(x + (w + .5f) / du - .5f) + 1; y0 = up(y - .5f / dv - .5f); y1 = down(y + (h + .5f) / dv - .5f) + 1; v = (y0 + .5f - y) * dv + MARGIN - .5f;
 	for (i = 0, from = up(x - .5f / du - .5f); from < x1 && from < W; from = to, i++) {
 		const float u = (from + .5f - x) * du + MARGIN - .5f - i * INNER; const u8 *const tile = t->tile[k] + i * bytes;
@@ -228,7 +230,7 @@ static int meet(const Shown *a, const Shown *b) { return a->x0 < b->x1 && a->x1 
 static int fits(const Shown *s, const Texture *t)
 {
 	int i;
-	for (i = 0; i < s->places; i++) { const Place *const p = s->at + i; if (p->b || p->c || up(p->a - .1f) != t->w || up(p->d - .1f) != t->h) return 0; }
+	for (i = 0; i < s->places; i++) { const Place *const p = s->at + i; if (p->b || p->c || __builtin_fabsf(p->a - t->w) + __builtin_fabsf(p->d - t->h) > .2f) return 0; }
 	return s->colour == 0xffffff;
 }
 INLINE int grey(const Shown *s) { return !((s->colour >> 8 ^ s->colour) & 0xffff); }

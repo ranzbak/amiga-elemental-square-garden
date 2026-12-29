@@ -4,7 +4,7 @@
 
 /* A line of the picture is points from left to right, and between two of them the grey changes evenly. x: pixels * 256, a pixel is met in its middle; v: grey, 255 * 256 is white */
 typedef struct { int x, v; } Point;
-enum { PIXEL = 256, FULL = 255 * 256, RIGHTMOST = 1 << 29, MOSTPOINTS = 2048, LCOLUMN = 5, COLUMN = 1 << LCOLUMN };
+enum { PIXEL = 256, FULL = 255 * 256, RIGHTMOST = 1 << 29, MOSTPOINTS = 2048, LCOLUMN = 6, COLUMN = 1 << LCOLUMN };
 
 /* Where something is that runs from a to b while x goes on by way: at x = at. The CPU's divide takes 17 clocks, less than floats there and back; and the most are a pixel wide */
 INLINE int steep(int by, int way) { return way == PIXEL ? by * ((1 << 14) / PIXEL) : by * (1 << 14) / way; }

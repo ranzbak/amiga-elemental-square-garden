@@ -14,10 +14,10 @@ const u8 *film;
 int film_pictures;
 static const u8 *uses, *shapes, *starts;
 static int nuses, next, nactive, free_, was;
-/* Each use of this picture has a slot. What does not move any more stays there as it is, without a look at the file: this is most of a picture with hundreds of shapes.
-   steady: it does not move; seen: 1, 2: it hides all that is before it */
-typedef struct { Shown s; s16 steady, seen; Place at[3]; const u8 *node; } Slot;
-static Slot slot[MOSTSHOWN];
+/* Each use of this picture has a slot. What does not move for some time stays there as it is, without a look at the file: this is most of a picture with hundreds of shapes. If it moves inside the picture
+   too its places are in other ones, so that a slot has 64 bytes: all that is looked at has to stay in the CPU's cache */
+typedef struct { Shown s; Place at; } Slot;
+static Slot slot[MOSTSHOWN]; static Place ways[MOSTSHOWN][3]; static const u8 *nodes[MOSTSHOWN];
 static u16 unused[MOSTSHOWN];
 /* the uses in drawing order; end: the picture where it is not there any more */
 static struct { u16 use, end, slot; } active[MOSTSHOWN];
@@ -45,7 +45,7 @@ static void go_to(int picture)
 		if ((int)(u2(u + 8) + u2(u + 10)) <= picture || n == MOSTSHOWN) continue;
 		for (i = n++; i && active[i - 1].use > use; i--) active[i] = active[i - 1];
 		active[i].use = use; active[i].end = u2(u + 8) + u2(u + 10); active[i].slot = unused[free_++];
-		slot[active[i].slot].node = film + u4(u + 12); slot[active[i].slot].steady = 0;
+		nodes[active[i].slot] = film + u4(u + 12); slot[active[i].slot].s.until = 0;
 	}
 	nactive = n;
 }
@@ -99,16 +99,17 @@ int shape_hides(const Shown *s)
 	return 1;
 }
 /* gives if it can be seen, and 2 if it hides all */
-static int show(Shown *s, Place *at, const u8 *use, const u8 *node, float time)
+static int show(Shown *s, Place *at, Place *one, const u8 *use, const u8 *node, float time)
 {
 	const int flags = u2(use + 2), places = flags & BENT ? 3 : flags & BLUR ? 2 : 1, values = flags & TURNS ? 6 : 4, all = places * values + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0);
 	const u8 *const after = node + 4 + 4 * all;
 	const float f = u2(node + 2) ? (time - u2(node)) / u2(node + 2) : 0;
 	float v[20], *p = v;
-	int i, j;
+	int i, j, moves = 0;
 	s->number = u2(use); s->at = at; s->flags = flags; s->colour = u4(use + 4);
+	s->until = u2(node + 2) ? u2(node) + u2(node + 2) : 0xffff;
 	node += 4;
-	if (f > 0) for (i = 0; i < all; i++) { const int a = u4(node + 4 * i), b = u4(after + 4 + 4 * i); v[i] = rounded(a) + rounded(b - a) * f; }
+	if (u2(node - 2)) for (i = 0; i < all; i++) { const int a = u4(node + 4 * i), b = u4(after + 4 + 4 * i); moves |= a ^ b; v[i] = rounded(a) + rounded(b - a) * f; }
 	else for (i = 0; i < all; i++) v[i] = rounded(u4(node + 4 * i));
 	s->upright = flags & BITMAP || !s->number;
 	for (i = 0; i < places; i++) {
@@ -129,6 +130,8 @@ static int show(Shown *s, Place *at, const u8 *use, const u8 *node, float time)
 		s->places = 1;
 	}
 	if (s->upright && !(flags & UPRIGHT)) s->upright = stand_up(at, s->places);
+	if (moves) s->until = 0;
+	if (s->places == 1) { *one = *at; s->at = one; }
 	s->x0 = s->y0 = 1e9f; s->x1 = s->y1 = -1e9f;
 	for (i = 0; i < s->places; i++) {
 		const Place *const q = s->at + i;
@@ -149,39 +152,40 @@ int shapes_at(float time)
 	if (picture != was) go_to(picture);
 	shown = list;
 	for (i = 0; i < nactive; i++) {
-		Slot *const a = slot + active[i].slot;
-		if (!a->steady) {
-			const u8 *const use = uses + 20 * active[i].use, *node = a->node;
+		const int k = active[i].slot; Slot *const a = slot + k;
+		if (a->s.until <= picture) {
+			const u8 *const use = uses + 20 * active[i].use, *node = nodes[k];
 			const int flags = u2(use + 2), size = 4 + 4 * ((flags & BENT ? 3 : flags & BLUR ? 2 : 1) * (flags & TURNS ? 6 : 4) + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0));
 			while (u2(node + 2) && (int)(u2(node) + u2(node + 2)) <= picture) node += size;
-			a->node = node; a->steady = !u2(node + 2); a->seen = show(&a->s, a->at, use, node, time);
+			nodes[k] = node; a->s.seen = show(&a->s, ways[k], &a->at, use, node, time);
 		}
-		if (a->seen == 2) shown = list + n;
-		if (a->seen) list[n++] = &a->s;
+		if (a->s.seen == 2) shown = list + n;
+		if (a->s.seen) list[n++] = &a->s;
 	}
 	COUNT(C_SHAPES, nactive);
 	return list + n - shown;
 }
 
-int shape_moves(int number, float *w, float *h, float *dx, float *dy)
+Moves shape_moves(int number)
 {
-	const float by = SCALE / 65536; int i, j, pictures = 0;
-	*dx = *dy = 0;
+	const float by = SCALE / 65536; int i, j, longest = 0;
+	Moves m = { 0, 0, 0, 0, 0, 0, 0 };
 	for (i = 0; i < nuses; i++) {
 		const u8 *const use = uses + 20 * i, *node = film + u4(use + 12);
 		const int flags = u2(use + 2), values = flags & TURNS ? 6 : 4, places = flags & BENT ? 3 : flags & BLUR ? 2 : 1;
 		if ((int)u2(use) != number || u4(use + 4) != 0xffffff) continue;
 		for (;; node += 4 + 4 * (places * values + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0))) {
 			const u8 *const p = node + 4, *const last = p + 4 * (places - 1) * values;
-			const float a = (int)u4(p + 8) * by, d = (int)u4(p + 12) * by;
-			if (!pictures) { *w = a; *h = d; }
-			j = u2(node + 2) ? u2(node + 2) : 1;
-			if (distance(a, *w) < .1f && distance(d, *h) < .1f && !(values == 6 && (u4(p + 16) || u4(p + 20) || u4(last + 16) || u4(last + 20)))) {
-				pictures += j;
-				*dx = most(*dx, distance((int)u4(p) * by, (int)u4(last) * by)); *dy = most(*dy, distance((int)u4(p + 4) * by, (int)u4(last + 4) * by));
+			const float x = (int)u4(p) * by, y = (int)u4(p + 4) * by, a = (int)u4(p + 8) * by, d = (int)u4(p + 12) * by;
+			if (!m.pictures) { m.w = a; m.h = d; }
+			j = u2(node + 2) ? u2(node + 2) : u2(use + 8) + u2(use + 10) - u2(node);
+			if (distance(a, m.w) < .1f && distance(d, m.h) < .1f && !(values == 6 && (u4(p + 16) || u4(p + 20) || u4(last + 16) || u4(last + 20)))) {
+				const float dx = distance(x, (int)u4(last) * by), dy = distance(y, (int)u4(last + 4) * by);
+				m.pictures += j; m.dx = most(m.dx, dx); m.dy = most(m.dy, dy);
+				if (most(dx, dy) < STILL && j > longest) { longest = j; m.x = x; m.y = y; }
 			}
 			if (!u2(node + 2)) break;
 		}
 	}
-	return pictures;
+	return m;
 }

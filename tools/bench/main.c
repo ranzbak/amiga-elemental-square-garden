@@ -21,7 +21,7 @@ int main(int n, char **v)
 	if (!f || fread(dat, 1, DATSIZE, f) != DATSIZE) return 1;
 	seen_mem = calloc(1, SEEN_BYTES);
 	if (!shapes_open(dat, DATSIZE) || !engine_open(malloc(ENGINE_LISTS), malloc(ENGINE_TEXTURES), big)) return 1;
-	if (n > 2) { for (i = 0; i < u4(film + 16); i++) printf("{ %d, %d, %d, %d, %d },\n", texture[i].sizes, texture[i].size, texture[i].w, texture[i].h, texture[i].down); return 0; }
+	if (n > 2) { for (i = 0; i < u4(film + 16); i++) printf("{ %d, %d, %d, %.9g, %.9g, %.9g, %.9g },\n", texture[i].sizes, texture[i].size, texture[i].down, texture[i].w, texture[i].h, texture[i].x, texture[i].y); return 0; }
 	for (i = 0; i < sizeof times / 4; i++) {
 		if (times[i] >= 1) engine_picture(times[i] - 1, 0, 1280);
 		engine_picture(times[i], 0, 1280); engine_run();
@@ -36,10 +36,10 @@ int main(int n, char **v)
 static u32 clock_(void) { __asm__ volatile("nop"); return *(volatile u32 *)0x0100F2AC; }
 int main(void)
 {
-	static u32 lists[ENGINE_LISTS / 4 + 4]; static Texture known_[sizeof known / 10]; unsigned i, j;
+	static u32 lists[ENGINE_LISTS / 4 + 4]; static Texture known_[sizeof known / 28]; unsigned i, j;
 	if (!shapes_open((void *)0x200000, DATSIZE)) return 1;
 	span = (Span *)((u32)lists + 15 & ~15); bands = (Band *)(span + MOSTSPANS); area = (Area *)(bands + MOSTBANDS); texture = known_;
-	for (i = 0; i < sizeof known / 10; i++) { texture[i].sizes = known[i][0]; texture[i].size = known[i][1]; texture[i].w = known[i][2]; texture[i].h = known[i][3]; texture[i].down = known[i][4]; }
+	for (i = 0; i < sizeof known / 28; i++) { texture[i].sizes = known[i][0]; texture[i].size = known[i][1]; texture[i].down = known[i][2]; texture[i].w = known[i][3]; texture[i].h = known[i][4]; texture[i].x = known[i][5]; texture[i].y = known[i][6]; }
 	for (i = 0; i < sizeof times / 4; i++) {
 		u32 t, c[2] = { 0, 0 };
 		for (j = ONLY_WARM; j < 2; j++) {

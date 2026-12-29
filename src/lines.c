@@ -3,8 +3,9 @@
 
 enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define COPY_WAY 5.f                    /* pixels that an outline moves from one of its copies to the next */
+#define SEEN .06f                       /* so far, in pixels, an outline may be off its curve */
 #define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next */
-enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, WORK = 1 << 30, MOSTLOOKS = 8, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
+enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, MOSTLOOKS = 8, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
 
 /* A shape along a line: each ramp adds h from x0 to x1, and the sum is how much it covers there, of ONE */
 typedef struct { int x0, x1, h; } Ramp;
@@ -18,7 +19,11 @@ typedef struct { float x, y, mx, my; } Corner;           /* and its way */
 /* How a shape covers a row, from row to row. x: where that begins, is even (of c), is not any more, and ends; cover: its points, if it is not only that; due: the row where it has to be worked out again.
    From still to moves it stays the same, else for so many rows at a time as each says; end is not one of them. Kept to 64 bytes, for all that is looked at has to stay in the cache */
 enum { PLAIN, SWEPT, TURNED, OUTLINE };
-typedef struct { int x[4], c; const Cover *cover; s16 points, due, still, moves, end, next, each, looks, first; u16 grey; u8 adds, kind; const Shown *shape; Cover *own; } Track;
+typedef struct {
+	int x[4], c; const Cover *cover;
+	union { struct { const Shown *shape; Cover *own; s16 looks, first; }; struct { int top, bottom, full; }; };     /* a plain one: in 1/256 of a row, and its cover, of ONE, in a whole row */
+	s16 points, due, still, moves, end, next, each; u16 grey; u8 adds, kind;
+} Track;
 
 static Track track[MOSTSHOWN];
 static Edge edge[MOSTEDGES];
@@ -241,38 +246,48 @@ static void add_looks(const Shown *s, Track *t, int row)
 }
 static void add_edges(const Shown *s, int owner, const Place *p, const Place *q, float share)
 {
-	const float mx = q->x - p->x, my = q->y - p->y, ma = q->a - p->a, mb = q->b - p->b, mc = q->c - p->c, md = q->d - p->d;
-	const float way = way_of(p, q);
-	const int contours = u2(SHAPE(s) + 4), copies = way < COPY_WAY ? 1 : way > COPY_WAY * MOSTCOPIES ? MOSTCOPIES : up(way / COPY_WAY);
-	const u8 *const counts = film + u4(SHAPE(s)); const float spread = way / copies + 2;
-	static Corner corner[MOSTCORNERS];
+	const Place way = { q->x - p->x, q->y - p->y, q->a - p->a, q->d - p->d, q->b - p->b, q->c - p->c }, to = { p->x + way.x * .5f, p->y + way.y * .5f, p->a + way.a * .5f, p->d + way.d * .5f, p->b + way.b * .5f, p->c + way.c * .5f };
+	const float far = way_of(p, q);
+	const int contours = u2(SHAPE(s) + 4), copies = far < COPY_WAY ? 1 : far > COPY_WAY * MOSTCOPIES ? MOSTCOPIES : up(far / COPY_WAY);
+	const u8 *const counts = film + u4(SHAPE(s)), *points = counts + 2 * (contours + (contours & 1));
+	const float by = 1.f / copies, h = (to.a * to.d - to.b * to.c < 0 ? -share : share) * by, spread = far + 2;
+	static Corner corner[MOSTCORNERS + 1];
 	int k, c, i;
-	for (k = 0; k < copies; k++) {
-		const float f = (k + .5f) / copies, x = p->x + mx * f, y = p->y + my * f, A = p->a + ma * f, B = p->b + mb * f, C = p->c + mc * f, D = p->d + md * f, by = 1.f / copies;
-		const float h = (A * D - B * C < 0 ? -share : share) * by;
-		const u8 *points = counts + 2 * (contours + (contours & 1));
-		for (c = 0; c < contours; c++) {
-			const int n = u2(counts + 2 * c);
-			float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f;
-			if (n > MOSTCORNERS) return;
-			for (i = 0; i < n; i++) {
-				const float u = (s16)u2(points + 4 * i) * (1 / 16384.f), v = (s16)u2(points + 4 * i + 2) * (1 / 16384.f);
-				const float X = x + A * u + C * v, Y = y + B * u + D * v;
-				corner[i].x = X; corner[i].y = Y; corner[i].mx = mx + ma * u + mc * v; corner[i].my = my + mb * u + md * v;
-				left = least(left, X); right = most(right, X); top = least(top, Y); bottom = most(bottom, Y);
+	for (c = 0; c < contours; c++) {
+		const int n = u2(counts + 2 * c);
+		float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f, area = 0; Corner at, *kept = corner;
+		if (n > MOSTCORNERS) return;
+		/* in the middle of its way. Points that are not seen at this size are left out: the area that goes with them is that of an arc over the line */
+		for (i = 0; i <= n; i++) {
+			const u8 *const w = points + 4 * (i == n ? 0 : i);
+			const float u = (s16)u2(w) * (1 / 16384.f), v = (s16)u2(w + 2) * (1 / 16384.f), X = to.x + to.a * u + to.c * v, Y = to.y + to.b * u + to.d * v;
+			if (i) {
+				const float x = X - kept->x, y = Y - kept->y;
+				area += __builtin_fabsf((at.x - kept->x) * y - (at.y - kept->y) * x);
+				if (area * .75f > SEEN * (__builtin_fabsf(x) + __builtin_fabsf(y))) { *++kept = at; area = 0; }
 			}
-			points += 4 * n;
-			if (right < -spread || left > W + spread || bottom <= 0 || top >= H) continue;          /* beside the picture both of its sides are, too */
-			for (i = 0; i < n; i++) {
-				const Corner *a = corner + (i ? i : n) - 1, *b = corner + i;
-				const float share_ = a->y < b->y ? -h : h; Edge *const e = edge + nedges; int first; float step;
-				if (a->y > b->y) { const Corner *const t = a; a = b; b = t; }
-				if (b->y - a->y < .001f || b->y <= 0 || a->y >= H || a->x > W + spread && b->x > W + spread || nedges == MOSTEDGES) continue;
-				step = (b->x - a->x) / (b->y - a->y);
-				e->y0 = fine(a->y); e->y1 = fine(b->y); e->h = (int)share_; e->owner = owner; e->by = fine(step); e->still = within(up(a->y)); e->moves = within(down(b->y));
-				e->wide = way < 1 ? 0 : fine(__builtin_fabsf((a->mx + b->mx) - step * (a->my + b->my)) * .25f * by);
-				e->now = fine(a->x + (most(a->y, 0) - a->y) * step);
-				first = within(down(a->y)); e->next = first_edge[first]; first_edge[first] = nedges++;
+			at.x = X; at.y = Y; at.mx = way.x + way.a * u + way.c * v; at.my = way.y + way.b * u + way.d * v;
+			if (!i) *kept = at;
+			left = least(left, X); right = most(right, X); top = least(top, Y); bottom = most(bottom, Y);
+		}
+		points += 4 * n;
+		if (right < -spread || left > W + spread || bottom <= -far || top >= H + far) continue;         /* beside the picture both of its sides are, too */
+		*++kept = *corner;
+		for (k = 0; k < copies; k++) {
+			const float f = (k + .5f) * by - .5f; const Corner *g;
+			for (g = corner; g != kept; g++) {
+				const Corner *a = g, *b = g + 1;
+				float ax, ay, bx, by_, share_ = -h, step; Edge *const e = edge + nedges; int first;
+				ay = a->y + a->my * f; by_ = b->y + b->my * f;
+				if (ay > by_) { const Corner *const t = a; const float o = ay; a = b; b = t; ay = by_; by_ = o; share_ = h; }
+				if (by_ - ay < .001f || by_ <= 0 || ay >= H) continue;
+				ax = a->x + a->mx * f; bx = b->x + b->mx * f;
+				if (ax > W + spread && bx > W + spread || nedges == MOSTEDGES) continue;
+				step = (bx - ax) / (by_ - ay);
+				e->y0 = fine(ay); e->y1 = fine(by_); e->h = (int)share_; e->owner = owner; e->by = fine(step); e->still = within(up(ay)); e->moves = within(down(by_));
+				e->wide = far < 1 ? 0 : fine(__builtin_fabsf((a->mx + b->mx) - step * (a->my + b->my)) * .25f * by);
+				e->now = fine(ax + (most(ay, 0) - ay) * step);
+				first = within(down(ay)); e->next = first_edge[first]; first_edge[first] = nedges++;
 			}
 		}
 	}
@@ -287,22 +302,16 @@ static void changes(int a, int b)
 /* how a shape covers row y; what is not as in the row before, changes */
 static void covers_row(Track *t, int y)
 {
-	const Shown *const a = t->shape; int x[4] = { 0, 0, 0, 0 }, c = -1, m = 0, rows; Cover *now = t->own;
-	if (y >= t->still && y < t->moves) { rows = 1; t->due = t->moves; }
+	const Shown *a; int x[4] = { 0, 0, 0, 0 }, c = -1, m = 0, rows = 1; Cover *now;
+	if (y >= t->still && y < t->moves) t->due = t->moves;
 	else { t->due = y + t->each; if (y < t->still && t->due > t->still) t->due = t->still; if (t->due > t->end) t->due = t->end; rows = t->due - y; }
 	if (t->kind == PLAIN) {
-		const Place *const p = a->at; float h = a->fade * ONE;
-		if (t->due != t->moves) h *= least(y + 1, p->y + p->d) - most(y, p->y);
-		if (!t->points) {
-			const int left = (int)(p->x * PIXEL), right = (int)((p->x + p->a) * PIXEL);
-			t->x[0] = left - PIXEL / 2; t->x[1] = left + PIXEL / 2; t->x[2] = right - PIXEL / 2; t->x[3] = right + PIXEL / 2; t->points = 4; t->cover = 0;
-			if (p->a < 1) { const int i = t->x[1]; t->x[1] = t->x[2]; t->x[2] = i; }
-		}
-		if (p->a < 1) h *= p->a;
-		t->c = whole((int)h);
+		const int from = y * PIXEL > t->top ? y * PIXEL : t->top, to = (y + 1) * PIXEL < t->bottom ? (y + 1) * PIXEL : t->bottom;
+		t->c = whole(t->full / PIXEL * (to - from)); t->points = 4;
 		changes(t->x[0], t->x[3]);
 		return;
 	}
+	a = t->shape; now = t->own;
 	nramps = 0;
 	if (t->kind == SWEPT) {
 		const float h = a->fade * ONE;
@@ -323,15 +332,18 @@ static void covers_row(Track *t, int y)
 	}
 	t->cover = now; t->points = m; t->c = c; t->x[0] = x[0]; t->x[1] = x[1]; t->x[2] = x[2]; t->x[3] = x[3];
 }
-static Track *active[MOSTSHOWN]; static int nactive;
+/* The shapes of this row, and from where to where they are: what is asked the most, side by side */
+typedef struct { int from, to; Track *t; } Active;
+static Active active[MOSTSHOWN]; static int nactive;
 /* The line from a to b. What lies under a shape that covers all of it is not looked at */
 static const Point *part(int a, int b)
 {
 	static Track *over[MOSTSHOWN]; const Cover *cover; Cover plain[4];
-	int n = 0, v = 0, k = 0; Point *p = parts[0] + 2, *o; Track *const *i = active + nactive;
+	int n = 0, v = 0, k = 0; Point *p = parts[0] + 2, *o; const Active *i = active + nactive;
 	while (i != active) {
-		Track *const t = *--i;
-		if (t->x[0] >= b || t->x[3] <= a) continue;             /* no points: 0 to 0 */
+		Track *t;
+		if ((--i)->from >= b || i->to <= a) continue;
+		t = i->t;
 		if (t->c == ONE && t->x[1] <= a && t->x[2] >= b && !t->adds) { v = t->grey; break; }
 		over[n++] = t;
 	}
@@ -357,16 +369,27 @@ static void enter(Track *t, int i)
 }
 void lines_draw(const Shown *const *s, int n, To *to)
 {
-	int i, j, y, work = 0, steady, each;
+	int i, j, y, work = 0, steady, each, gone;
 	for (i = 0; i < H; i++) { first_shape[i] = first_edge[i] = -1; mark[i] = 0; }
 	mark[0] = mark[H] = 1; nedges = nlooks = nactive = ncovers = 0; parts[0][0].v = parts[0][1].v = parts[1][0].v = parts[1][1].v = -1;
 	for (i = 0; i < n; i++) {
 		const Shown *const a = s[i]; Track *const t = track + i;
-		const int first = within(down(a->y0));
-		t->shape = a; t->grey = (a->colour >> 8 & 255) << 8; t->adds = a->flags & ADDS; t->end = within(up(a->y1)); t->points = t->x[0] = t->x[3] = 0; t->due = first; t->each = 0; t->own = covers + ncovers; j = 0;
+		int first;
+		t->grey = (a->colour >> 8 & 255) << 8; t->adds = a->flags & ADDS; t->points = 0; t->cover = 0; t->each = 0; j = 0;
+		if (a->upright && a->places == 1) {             /* the most are like this */
+			const Place *const p = a->at; const int left = (int)(p->x * PIXEL), wide = (int)(p->a * PIXEL), whole_ = a->fade == 1 ? ONE : (int)(a->fade * ONE);
+			t->top = (int)(p->y * PIXEL); t->bottom = t->top + (int)(p->d * PIXEL);
+			t->kind = PLAIN; t->each = 1; t->full = wide < PIXEL ? whole_ / PIXEL * wide : whole_;
+			t->x[0] = left - PIXEL / 2; t->x[3] = left + wide + PIXEL / 2; t->x[1] = left + PIXEL / 2; t->x[2] = left + wide - PIXEL / 2;
+			if (wide < PIXEL) { t->x[1] = left + wide - PIXEL / 2; t->x[2] = left + PIXEL / 2; }
+			first = within(t->top >> 8); t->still = within(t->top + PIXEL - 1 >> 8); t->moves = within(t->bottom >> 8); t->end = within(t->bottom + PIXEL - 1 >> 8);
+			if (t->still >= t->moves) t->still = t->moves = t->end;
+			goto known;
+		}
+		first = within(down(a->y0)); t->shape = a; t->end = within(up(a->y1)); t->x[0] = t->x[3] = 0; t->own = covers + ncovers;
 		if (a->upright) {
 			float top = a->at[0].y, bottom = top + a->at[0].d;
-			t->kind = a->places > 1 ? SWEPT : PLAIN; if (a->places == 1) t->each = 1;
+			t->kind = SWEPT;
 			for (j = 1; j < a->places; j++) { top = most(top, a->at[j].y); bottom = least(bottom, a->at[j].y + a->at[j].d); }
 			t->still = within(up(top)); t->moves = within(down(bottom)); j = 4 * a->places - 4;
 			if (t->still >= t->moves) t->still = t->moves = t->end;
@@ -381,10 +404,12 @@ void lines_draw(const Shown *const *s, int n, To *to)
 			}
 		}
 		ncovers += j; if (ncovers > MOSTCOVERS - 8) { ncovers -= j; t->end = first; }
-		t->next = first_shape[first]; first_shape[first] = i;
+	known:
+		t->due = first; t->next = first_shape[first]; first_shape[first] = i;
 	}
 	COUNT(C_EDGES, nedges); COUNT(C_LOOKS, nlooks); COUNT(C_WORK, work);
-	each = 1 + work / WORK; steady = ncovers;
+	each = 1 + work / WORK; if (each > MOSTROWS) each = MOSTROWS;
+	steady = ncovers;
 	for (i = 0; i < n; i++) {
 		Track *const t = track + i;
 		if (!t->each) t->each = each;
@@ -394,15 +419,16 @@ void lines_draw(const Shown *const *s, int n, To *to)
 	}
 	for (y = 0; y < H; y = i) {
 		for (i = first_edge[y]; i >= 0; i = j) { Track *const t = track + edge[i].owner; j = edge[i].next; enter(t, i); }
-		for (i = first_shape[y]; i >= 0; i = track[i].next) { Track *const t = track + i; for (j = nactive++; j && active[j - 1] > t; j--) active[j] = active[j - 1]; active[j] = t; }
+		for (i = first_shape[y]; i >= 0; i = track[i].next) { Track *const t = track + i; for (j = nactive++; j && active[j - 1].t > t; j--) active[j] = active[j - 1]; active[j].t = t; }
 		ncovers = steady; dirty = 0;
 		if (!y) changes(0, W * PIXEL);
-		for (i = j = 0; i < nactive; i++) {
-			Track *const t = active[i];
-			if (y < t->end) { if (y >= t->due) covers_row(t, y); active[j++] = t; }
-			else if (t->points) changes(t->x[0], t->x[3]);
+		for (i = 0, gone = 0; i < nactive; i++) {
+			Active *const e = active + i; Track *const t = e->t;
+			if (y < t->due) continue;
+			if (y < t->end) covers_row(t, y); else { if (t->points) changes(t->x[0], t->x[3]); t->points = 0; gone = 1; }
+			if (t->points) { e->from = t->x[0]; e->to = t->x[3]; } else e->from = e->to = 0;
 		}
-		nactive = j;
+		if (gone) { for (i = j = 0; i < nactive; i++) if (y < active[i].t->end) active[j++] = active[i]; nactive = j; }
 		if (dirty) COUNT(C_ROWS, 1);
 		for (i = 0; dirty; i++, dirty >>= 1) if (dirty & 1) to(part(i * COLUMN * PIXEL, (i + 1) * COLUMN * PIXEL), i * COLUMN, y);
 		for (i = y + 1; !mark[i]; i++) ;

@@ -10,7 +10,7 @@ mkdir -p $b; export TMPDIR=$PWD/$b; d=$(mktemp -d); trap 'rm -r "$d"' EXIT
 size="-DDATSIZE=$(stat -c %s $dat) -DONLY_WARM=${PROFILE:+1}${WARM:+1}+0"
 gcc -O2 -DHOST -fno-math-errno "-DTIMES=$1" $size -Wno-parentheses tools/bench/main.c src/shapes.c src/lines.c tools/honig/model.c -lm -o "$d/host"
 "$d/host" $dat > "$d/names"
-{ echo "static const short known[][5] = {"; "$d/host" known $dat; echo "};"; } > "$d/known.h"
+{ echo "static const float known[][7] = {"; "$d/host" known $dat; echo "};"; } > "$d/known.h"
 # as the Makefile does it for the program
 ${T}gcc $(make -s flags) -g -flto -flto-partition=one -fwhole-program "-DTIMES=$1" $size -I"$d" -w -Wl,--defsym=OFF=0,-T,tools/bench/ld.x tools/bench/main.c src/shapes.c src/lines.c -o "$d/elf" 2>&1 | { grep -v RWX || true; }
 python3 tools/bench/elf2bin.py "$d/elf" "$d/bin"
