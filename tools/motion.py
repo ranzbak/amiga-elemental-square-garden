@@ -52,6 +52,7 @@ def value(p, t):
     """The property's value at time t of its layer."""
     if not p.keys:
         return p.value
+    t = t * p.rate + 1e-5       # a key counts from its own time on, whatever the rounding
     k = p.keys
     if t <= k[0].t:
         return k[0].v

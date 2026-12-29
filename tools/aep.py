@@ -45,10 +45,12 @@ def items(l):
 
 
 def prop(tdbs, scale):
-    """tdbs -> value or keys. Key times are in seconds of the layer's own time."""
+    """tdbs -> value or keys. Key times count in the composition's units; `rate` of them go in one unit of the layer's own
+    time, which a stretched layer needs."""
     b4 = find(tdbs, 'tdb4')
     n = struct.unpack_from('>H', b4, 2)[0]
-    p = NS(n=n, spatial=bool(b4[5] & 8), value=None, keys=[], expr=text(find(tdbs, 'Utf8')))
+    p = NS(n=n, spatial=bool(b4[5] & 8), value=None, keys=[], rate=struct.unpack_from('>I', b4, 12)[0] / scale,
+           expr=text(find(tdbs, 'Utf8')))
     c = find(tdbs, 'cdat')
     if c:
         p.value = list(struct.unpack_from('>%dd' % min(n, len(c)//8), c))

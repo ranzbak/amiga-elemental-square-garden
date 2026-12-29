@@ -17,11 +17,14 @@ def group(g, name):
     return dict(g).get(name, [])
 
 
+def own_time(l, t):
+    return (t - l.start) / l.stretch
+
+
 class Level:
     """One layer in the chain from the film down to a solid or an outline."""
-    def __init__(self, comp, layer, nested):
+    def __init__(self, comp, layer):
         self.layer, self.comp, self.blur = layer, comp, layer.blur
-        self.nested = nested
         self.parents = []
         ids = {l.id: l for l in comp.layers}
         l = layer
@@ -31,8 +34,8 @@ class Level:
         self.cache = {}
 
     def inner(self, t):
-        """The time in the layer's source. Keys are not stretched: they count from the layer's start."""
-        return (t - self.layer.start) / (self.layer.stretch if self.nested else 1)
+        """The layer's own time, which is also the time in its source"""
+        return own_time(self.layer, t)
 
     def matrix(self, t):
         t = round(t, 9)
@@ -40,7 +43,7 @@ class Level:
         if m is None:
             m = UNIT
             for l in self.parents:
-                m = mul(self.own(l, t - l.start), m)
+                m = mul(self.own(l, own_time(l, t)), m)
             self.cache[t] = m
         return m
 
@@ -57,7 +60,7 @@ class Level:
 
     def opacity(self, t):
         p = dict(group(self.layer.props, 'ADBE Transform Group')).get('ADBE Opacity')
-        return motion.value(p, t - self.layer.start)[0] if p else 1.0
+        return motion.value(p, self.inner(t))[0] if p else 1.0
 
     def shown(self, t):
         """on at this time of its composition? A layer starts at the first frame at or after its in point."""
@@ -159,7 +162,7 @@ def leaves(project, comp, chain, tints):
         if l.adjust or l.three or l.matte or l.auto or l.mode not in (2, 4):
             unsupported.add('layer switches of %d %s' % (l.id, l.name))
         src = project[l.src] if l.src else None
-        lv = Level(comp, l, bool(src and src.kind == 'comp'))
+        lv = Level(comp, l)
         ch, ti = chain + [lv], tints + [l]
         masks = [dict(m) for a, m in group(l.props, 'ADBE Mask Parade') if a == 'ADBE Mask Atom']
         if src is None:
@@ -200,6 +203,7 @@ def solid(l, src, masks):
             if not s.keys:
                 x = b[0]
             else:
+                t = t * s.rate + 1e-5
                 j = max([0] + [i for i, k in enumerate(s.keys) if k.t <= t])
                 n = min(j + 1, len(b) - 1)
                 f = motion.ease(s.keys[j], s.keys[n], 0, 0.0, 1.0, t) if n > j and t > s.keys[j].t else 0.0

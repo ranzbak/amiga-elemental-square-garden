@@ -88,6 +88,7 @@ def crop(ms, base, whole, clips, name):
 
 
 cut = {}
+DBG = open('build/names.txt', 'w')
 
 
 def is_upright(m):
@@ -185,6 +186,7 @@ def main(project, bitmaps, film, out):
             nonlocal rows, bent
             if rows:
                 uses.append((number, look, first, rows, bent))
+                print(len(uses)-1, [l.id for l in layers], file=DBG)
             rows, bent = [], False
         number, base, last_scale = 0, UNIT, None
         if outline:
@@ -207,7 +209,7 @@ def main(project, bitmaps, film, out):
                 o *= lv.opacity(t)
             col = colour
             for lv, l in list(zip([c for c in chain if c.blur is not None], layers))[::-1]:
-                g = flatten.tint(l, ts[chain.index(lv)] - l.start)
+                g = flatten.tint(l, lv.inner(ts[chain.index(lv)]))
                 if g:
                     col = tuple(g(x) for x in col)
             m = [crop(q, base, number == 0, clips, chain[-1].layer.name if hasattr(chain[-1], 'layer') else str(layers[-1].id)) for q in places(chain, ts)]
