@@ -6,6 +6,11 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; 
 enum { W = 640, H = 360, MOSTSHOWN = 1024 };
 enum { UPRIGHT = 1, OPAQUE = 2, BLUR = 4, FADES = 8, TURNS = 16, ADDS = 32, BITMAP = 64, BENT = 128 };
 
+INLINE float least(float a, float b) { return a < b ? a : b; }
+INLINE float most(float a, float b) { return a > b ? a : b; }
+INLINE int down(float x) { const int i = (int)x; return i - (i > x); }  /* the whole number below it */
+INLINE int up(float x) { return -down(-x); }
+
 /* the file is big endian */
 #if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 INLINE u32 u4(const u8 *p) { return *(const u32 *)p; }
@@ -33,3 +38,6 @@ extern const u8 *film;                  /* squares.dat */
 extern int film_pictures;
 int shapes_open(const void *dat, u32 size);     /* 0: this is not the file */
 int shapes_at(float time);              /* fills shown[] for this time, in 1/60 s, and gives how many there are */
+int shape_hides(const Shown *s);        /* nothing under it can be seen */
+/* An outline that is white and upright: its size when it is first, in pixels, and for how many pictures it is there in that size; and the longest ways across and down while the shutter is open */
+int shape_moves(int number, float *w, float *h, float *dx, float *dy);

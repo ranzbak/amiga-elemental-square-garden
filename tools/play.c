@@ -16,7 +16,7 @@ int main(int n, char **v)
 	if (!f) return fprintf(stderr, "play squares.dat first count step [costs]\n"), 1;
 	fseek(f, 0, SEEK_END); size = ftell(f); rewind(f); dat = malloc(size); if (fread(dat, 1, size, f) != (size_t)size) return 1;
 	seen_mem = calloc(1, SEEN_BYTES);
-	if (!shapes_open(dat, size) || !engine_open(malloc(ENGINE_LISTS), big)) return fprintf(stderr, "not the file, or no room\n"), 1;
+	if (!shapes_open(dat, size) || !engine_open(malloc(ENGINE_LISTS), malloc(ENGINE_TEXTURES), big)) return fprintf(stderr, "not the file, or no room\n"), 1;
 	for (p = 0; p < atoi(v[3]); p++) {
 		const float time = atof(v[2]) + p * atof(v[4]);
 		engine_picture(time, SEEN_AT, 2 * W);

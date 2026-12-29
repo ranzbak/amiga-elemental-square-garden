@@ -2,9 +2,9 @@
 #pragma once
 #include "shapes.h"
 
-#define ENGINE_LISTS 0x100000                   /* bytes for the lists, on a multiple of 16: any memory */
+enum { ENGINE_LISTS = 560000, ENGINE_TEXTURES = 64000 };         /* bytes for the lists and for what is known of the textures, on multiples of 16: any memory */
 /* the textures are made in what big() gives: memory that the engine sees, on a multiple of 64, or 0. 0: there is no room */
-int engine_open(void *lists, void *(*big)(u32 bytes));
+int engine_open(void *lists, void *textures, void *(*big)(u32 bytes));
 void engine_picture(float time, u32 at, int pitch);     /* works out the picture of this time, in 1/60 s, for a card with RGB565; at: as the engine sees it */
 int engine_run(void);                           /* and then draws it: nothing is written meanwhile but registers. 0: the engine did not end */
 

@@ -23,6 +23,13 @@ PLAY = src/shapes.c src/lines.c src/engine.c tools/honig/model.c
 build/play: tools/play.c $(PLAY) $(wildcard src/*.h tools/honig/*.h) | build
 	gcc -g -O2 -DHOST -fno-math-errno -Wall -Wextra -Wno-parentheses -o $@ tools/play.c $(PLAY) -lm
 
+# the 68k's. The Bartman/Abyss "Amiga C/C++" VSCode extension brings the compiler. -malign-int alone makes GCC pass each 32-bit argument in two halves
+CROSS = $(lastword $(wildcard $(HOME)/.vscode/extensions/bartmanabyss.amiga-debug-*/bin/linux))/opt/bin/m68k-amiga-elf-
+M68K = -m68060 -mhard-float -malign-int -mno-strict-align -O3 -fno-math-errno -ffinite-math-only -fno-signed-zeros -fno-trapping-math -nostdlib -fomit-frame-pointer \
+  -fno-tree-loop-distribute-patterns -fsingle-precision-constant
+flags:
+	@echo $(M68K)
+
 build:
 	mkdir -p $@
 
@@ -36,5 +43,5 @@ check: build/film build/squares.dat
 count: build/count build/squares.dat
 	nice -n 19 $^
 
-.PHONY: film check count
+.PHONY: film check count flags
 .DELETE_ON_ERROR:

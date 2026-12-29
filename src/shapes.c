@@ -91,7 +91,7 @@ static int show(Shown *s, const u8 *use, const u8 *node, float time)
 		p += values;
 		if (values == 4) q->b = q->c = 0;
 	}
-	s->bend = flags & BENT ? *p++ * (1 / 65536.f) : 1; s->fade = flags & FADES ? *p * (1 / 65536.f) : 1;
+	s->bend = flags & BENT ? *p++ * (1 / 65536.f) : 1; s->fade = flags & FADES ? *p * (1 / 65536.f) : 1; if (s->fade > .998f) s->fade = 1;
 	s->places = places;
 	if (places == 3) {
 		const Place *const a = s->at, *const c = a + 2; const float g = s->bend, h = 1 - g;
@@ -115,11 +115,10 @@ static int show(Shown *s, const u8 *use, const u8 *node, float time)
 	}
 	return s->x1 > 0 && s->x0 < W && s->y1 > 0 && s->y0 < H && s->x1 - s->x0 > .01f && s->y1 - s->y0 > .01f && s->fade > .002f;
 }
-/* nothing under it can be seen */
-static int hides_all(const Shown *s)
+int shape_hides(const Shown *s)
 {
 	int i;
-	if (!s->upright || s->fade < .998f || s->flags & ADDS) return 0;
+	if (!s->upright || s->fade < 1 || s->flags & ADDS) return 0;
 	for (i = 0; i < s->places; i++) if (s->at[i].x > .01f || s->at[i].y > .01f || s->at[i].x + s->at[i].a < W - .01f || s->at[i].y + s->at[i].d < H - .01f) return 0;
 	return 1;
 }
@@ -135,8 +134,31 @@ int shapes_at(float time)
 		while (u2(node + 2) && (int)(u2(node) + u2(node + 2)) <= picture) node += size;
 		active[i].node = node;
 		if (!show(shown + n, use, node, time)) continue;
-		if (n && hides_all(shown + n)) { shown[0] = shown[n]; n = 0; }
+		if (n && shape_hides(shown + n)) { shown[0] = shown[n]; n = 0; }
 		n++;
 	}
 	return n;
+}
+
+int shape_moves(int number, float *w, float *h, float *dx, float *dy)
+{
+	const float by = SCALE / 65536; int i, j, pictures = 0;
+	*dx = *dy = 0;
+	for (i = 0; i < nuses; i++) {
+		const u8 *const use = uses + 20 * i, *node = film + u4(use + 12);
+		const int flags = u2(use + 2), values = flags & TURNS ? 6 : 4, places = flags & BENT ? 3 : flags & BLUR ? 2 : 1;
+		if ((int)u2(use) != number || u4(use + 4) != 0xffffff) continue;
+		for (;; node += 4 + 4 * (places * values + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0))) {
+			const u8 *const p = node + 4, *const last = p + 4 * (places - 1) * values;
+			const float a = (int)u4(p + 8) * by, d = (int)u4(p + 12) * by;
+			if (!pictures) { *w = a; *h = d; }
+			j = u2(node + 2) ? u2(node + 2) : 1;
+			if (distance(a, *w) < .1f && distance(d, *h) < .1f && !(values == 6 && (u4(p + 16) || u4(p + 20) || u4(last + 16) || u4(last + 20)))) {
+				pictures += j;
+				*dx = most(*dx, distance((int)u4(p) * by, (int)u4(last) * by)); *dy = most(*dy, distance((int)u4(p + 4) * by, (int)u4(last + 4) * by));
+			}
+			if (!u2(node + 2)) break;
+		}
+	}
+	return pictures;
 }

@@ -22,10 +22,6 @@ static Ramp ramp[MOSTRAMPS];
 static int nramps, nline;
 static Cover cover[2 * MOSTRAMPS + 4];
 
-INLINE int down(float x) { const int i = (int)x; return i - (i > x); }
-INLINE int up(float x) { return -down(-x); }
-INLINE float least(float a, float b) { return a < b ? a : b; }
-INLINE float most(float a, float b) { return a > b ? a : b; }
 INLINE float mix(float a, float b, float f) { return a + (b - a) * f; }
 /* what is whole but for rounding is whole: nothing below it is looked at then */
 INLINE int whole(int c) { return c < 0 ? 0 : c > ONE - 256 ? ONE : c; }
@@ -124,26 +120,24 @@ static int sum_up(Cover *to)
 }
 
 /* ------------------------------------------------------------------ over what is there */
-INLINE int between(int a, int b, const Point *p, int x) { return a == b ? a : a + (int)((float)(b - a) * (float)(x - p->x) / (float)(p[1].x - p->x)); }
 static void lay(const Cover *s, int m, int grey, int adds)
 {
 	Point *o = made;
 	int i = 0, j, k, n, high = nline - 1;
 	while (high - i > 1) { const int middle = (i + high) >> 1; if (line[middle].x <= s->x) i = middle; else high = middle; }
 	j = i;
-#define PUT(X, V, UNDER, C) do { \
-	const u32 c_ = C, v_ = V, w_ = UNDER; const int x_ = X; \
-	u32 g_ = adds ? v_ + (grey * c_ >> 16) : (v_ * (ONE - c_) >> 16) + (grey * c_ >> 16), u_ = adds ? w_ : w_ * (ONE - c_) >> 16; \
+#define PUT(X, V, C) do { \
+	const u32 c_ = C, v_ = V; const int x_ = X; \
+	int g_ = adds ? v_ + (grey * c_ >> 16) : (v_ * (ONE - c_) >> 16) + (grey * c_ >> 16); \
 	if (g_ > FULL) g_ = FULL; \
-	if (o - made > 1 && o[-1].v == g_ && o[-2].v == g_ && o[-1].under == u_ && o[-2].under == u_) o[-1].x = x_; \
-	else { o->x = x_; o->v = g_; o->under = u_; o++; } } while (0)
+	if (o - made > 1 && o[-1].v == g_ && o[-2].v == g_) o[-1].x = x_; else { o->x = x_; o->v = g_; o++; } } while (0)
 	for (k = 0; k < m; k++) {
 		const int x = s[k].x, c = s[k].c;
 		while (line[j + 1].x <= x) j++;
-		PUT(x, between(line[j].v, line[j + 1].v, line + j, x), between(line[j].under, line[j + 1].under, line + j, x), c);
+		PUT(x, grey_at(line + j, x), c);
 		if (k == m - 1) break;
 		if (c == ONE && s[k + 1].c == ONE && !adds) continue;
-		for (; line[j + 1].x < s[k + 1].x; j++) PUT(line[j + 1].x, line[j + 1].v, line[j + 1].under, c == s[k + 1].c ? c : c + (int)((float)(s[k + 1].c - c) * (float)(line[j + 1].x - x) / (float)(s[k + 1].x - x)));
+		for (; line[j + 1].x < s[k + 1].x; j++) PUT(line[j + 1].x, line[j + 1].v, c == s[k + 1].c ? c : c + (int)((float)(s[k + 1].c - c) * (float)(line[j + 1].x - x) / (float)(s[k + 1].x - x)));
 	}
 	/* made takes the place of the points i + 1 to j */
 	n = o - made; k = n - (j - i);
@@ -192,14 +186,14 @@ static void add_edges(const Shown *s, int owner, const Place *p, const Place *q,
 	}
 }
 
-void lines_draw(const Shown *s, int n, int below, void (*band)(const Point *p, int n, int y, int rows))
+void lines_draw(const Shown *const *s, int n, void (*band)(const Point *p, int y, int rows))
 {
 	static u16 active[MOSTSHOWN];
 	int i, j, y, nactive = 0;
 	for (i = 0; i < H; i++) { first_shape[i] = first_edge[i] = -1; mark[i] = 0; }
 	mark[0] = mark[H] = 1; nedges = 0;
 	for (i = 0; i < n; i++) {
-		const Shown *const a = s + i; Track *const t = track + i;
+		const Shown *const a = s[i]; Track *const t = track + i;
 		const int first = row(down(a->y0));
 		t->end = row(up(a->y1)); t->edges = -1; t->points = 0;
 		if (a->upright) {
@@ -220,9 +214,9 @@ void lines_draw(const Shown *s, int n, int below, void (*band)(const Point *p, i
 	for (y = 0; y < H; y = i) {
 		for (i = first_edge[y]; i >= 0; i = j) { Track *const t = track + edge[i].owner; j = edge[i].next; edge[i].next = t->edges; t->edges = i; }
 		for (i = first_shape[y]; i >= 0; i = track[i].next) { for (j = nactive++; j && active[j - 1] > i; j--) active[j] = active[j - 1]; active[j] = i; }
-		nline = 2; line[0].x = LEFTMOST; line[1].x = RIGHTMOST; line[0].v = line[1].v = 0; line[0].under = line[1].under = below ? FULL : 0;
+		nline = 2; line[0].x = LEFTMOST; line[1].x = RIGHTMOST; line[0].v = line[1].v = 0;
 		for (i = j = 0; i < nactive; i++) {
-			const int k = active[i]; const Shown *const a = s + k; Track *const t = track + k;
+			const int k = active[i]; const Shown *const a = s[k]; Track *const t = track + k;
 			const int still = y >= t->still && y < t->moves;
 			const Cover *c = cover; int m;
 			if (y >= t->end) continue;
@@ -242,6 +236,6 @@ void lines_draw(const Shown *s, int n, int below, void (*band)(const Point *p, i
 		}
 		nactive = j;
 		for (i = y + 1; !mark[i]; i++) ;
-		band(line, nline, y, i - y);
+		band(line, y, i - y);
 	}
 }
