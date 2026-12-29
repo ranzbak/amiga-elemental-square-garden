@@ -3,7 +3,7 @@
 ## Goal
 The film on a Picasso96 screen, 640x360 in 16 bits: the 3D engine if it is there, else it says that it needs it, until E04 is there. With sound (E07), for the sound is its clock.
 
-**First goal (Paul, 2026-12-30): a demo that runs, at 15 pictures a second or more everywhere.** All else comes after that.
+**First goal (Paul, 2026-12-30): a demo that runs, at 20 pictures a second or more everywhere; 15 is the floor.** All else comes after that.
 
 ## Acceptance
 - Three screen buffers, and never a picture drawn into one that is still seen (Paul, 2026-12-30).

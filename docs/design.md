@@ -58,4 +58,4 @@ Taken from Masagin (`../masagin`, the engine's part from its branch `honig`: src
 3. Speed: simulated first, then on the board. Only the board's figures count.
 
 ## Order
-E01 converter and shape data, E02 PC renderer and comparison, E03 drawing with the Honig 3D engine (with its model on the PC), E05 Amiga program RTG with E07 sound, E08 board run: first a demo that runs at 15 pictures a second or more (Paul, 2026-12-30). Then E04 the CPU's way, E06 AGA with the CPU and with the blitter.
+E01 converter and shape data, E02 PC renderer and comparison, E03 drawing with the Honig 3D engine (with its model on the PC), E05 Amiga program RTG with E07 sound, E08 board run: first a demo that runs at 20 pictures a second or more, 15 at the very least (Paul, 2026-12-30). Then E04 the CPU's way, E06 AGA with the CPU and with the blitter.
