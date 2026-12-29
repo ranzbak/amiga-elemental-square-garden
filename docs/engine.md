@@ -19,7 +19,7 @@ A row is ten columns of 64 pixels. Only columns in which something changes from 
 
 **Turned squares.** In the lines, too. A still one has edges a pixel wide at least. A moving one is looked at every 12 pixels of its way (if it is thin, every 0.4 of its shorter side), eight (16) times for each of its straight pieces at most; from look to look its sides move evenly.
 
-**Fast shapes in full pictures.** If many blurred rows meet, squares that move up or down or turn are worked out for two to six rows at a time (`WORK` in `src/lines.c`). What stands still, and outlines, always keep each row.
+**Fast shapes in full pictures.** If many blurred rows meet, squares that move up or down or turn are worked out for two to six rows at a time (`WORK` in `src/lines.c`), all of them in the same rows, for each row in which one changes is a new line. What stands still, and outlines, always keep each row.
 
 **Outlines (texts) that are there for ten pictures or more** in one size, white or black, are textures, made once at the start (DXT1, 512 texels wide tiles). The first is made for the fraction of a pixel at which
 the outline stands the longest, and is sharp there. If the outline moves there are more of them, each with fewer texels along the way than the one before: stretched back by the engine's filter they are its blur.
@@ -34,3 +34,13 @@ White over black is one pass, added. Over anything else a second texture takes a
 **A fade of all of the picture** is no pass: it changes the lines and the light of the textures.
 
 The engine cuts light off to 565; so the lines' greys go from 3 to 253 instead of 0 to 255, which makes the cut a rounding.
+
+## For the Amiga program (E05)
+- `engine_picture()` works out the lists before anything is known of the engine; `engine_run()` finds out at its end if the engine stops (0: it did not). Look that the engine is there and works before the first picture, so that no
+  lists are made that nobody draws (Masagin's board run, 2026-12-29).
+- With P96 on this board `ChangeScreenBuffer` waits for nothing (the same board run). So with three buffers, wait until 20 ms after the flip before the last one, and only then draw into the next buffer. This rule is not proven on the board yet.
+- `engine_open()` makes 12.1 MB of textures. Simulated: outline 4 (199 KB) 20.2 M clocks, photo 400 (186 KB) 11.0 M. By size that is about 8 s for all of them at 113.44 MHz. If that is too long the converter can store them ready made.
+
+## Not tried
+In the slowest pictures (jumps in the city) the CPU's lists take most of the time and the engine has room left. The engine could get blurred shapes one over the other, back to front, instead of one line made of all.
+But Maggie 3D has no mix of old and new: each soft edge would be two passes (a multiply and an add) of short spans, and working out where the blurred edges are, a third of the CPU's time or more there (picture 2875), would stay.
