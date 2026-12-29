@@ -25,7 +25,7 @@ A row is ten columns of 64 pixels. Only columns in which something changes from 
 the outline stands the longest, and is sharp there. If the outline moves there are more of them, each with fewer texels along the way than the one before: stretched back by the engine's filter they are its blur.
 White over black is one pass, added. Over anything else a second texture takes away what is under it first (multiplied by white less the outline). Black is that second texture alone.
 
-**Other outlines** (they change size or turn, or are there for a few pictures) are edges, and go into the lines. If they move they are drawn as up to six copies for each of their straight pieces, ten pixels or more from one to the next, each blurred along the row.
+**Other outlines** (they change size or turn, or are there for a few pictures) are edges, and go into the lines. If they move they are drawn as up to three copies for each of their straight pieces, ten pixels or more from one to the next, each blurred along the row.
 
 **Photos, the donut and the cheese** are DXT1 textures with the filter on, copied; two that fade into each other are the lines below, darker, and the photo added.
 

@@ -11,7 +11,7 @@ from scipy.optimize import nnls
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from original import PARTS, PICTURES
 
-NAMES = 'rows lays ramps columns work spans edges looks shapes areas'.split()
+NAMES = 'rows lays ramps columns work spans edges looks shapes areas shown'.split()
 CLOCK = 113.44e6
 SLOWER = 1.22                               # the board against the simulator, for the CPU's part: measured with Masagin
 

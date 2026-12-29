@@ -34,18 +34,25 @@ int shapes_open(const void *dat, u32 size)
 
 static void go_to(int picture)
 {
-	int i, n;
+	int i, j, n;
 	if (picture < was) none();
 	was = picture;
 	for (i = 0; i < nactive && active[i].end > picture; i++) ;
 	for (n = i; i < nactive; i++) if (active[i].end > picture) active[n++] = active[i]; else unused[--free_] = active[i].slot;
-	for (; next < nuses; next++) {
-		const int use = u2(starts + 2 * next); const u8 *const u = uses + 20 * use;
-		if ((int)u2(u + 8) > picture) break;
-		if ((int)(u2(u + 8) + u2(u + 10)) <= picture || n == MOSTSHOWN) continue;
-		for (i = n++; i && active[i - 1].use > use; i--) active[i] = active[i - 1];
-		active[i].use = use; active[i].end = u2(u + 8) + u2(u + 10); active[i].slot = unused[free_++];
-		nodes[active[i].slot] = film + u4(u + 12); slot[active[i].slot].s.until = 0;
+#define USE(k) (uses + 20 * u2(starts + 2 * (k)))
+	while (next < nuses && (int)u2(USE(next) + 8) <= picture) {
+		/* those that begin in one picture are in drawing order: from the last one on they and the ones that are there go to their places */
+		const int start = u2(USE(next) + 8), first = next; int added = 0;
+		for (; next < nuses && (int)u2(USE(next) + 8) == start; next++) added += start + (int)u2(USE(next) + 10) > picture;
+		if (n + added > MOSTSHOWN) continue;
+		for (i = n - 1, n += added, j = next; j-- > first; ) {
+			const int use = u2(starts + 2 * j), end = start + u2(USE(j) + 10);
+			if (end <= picture) continue;
+			for (; i >= 0 && active[i].use > use; i--) active[i + added] = active[i];
+			added--;
+			active[i + 1 + added].use = use; active[i + 1 + added].end = end; active[i + 1 + added].slot = unused[free_++];
+			nodes[active[i + 1 + added].slot] = film + u4(USE(j) + 12); slot[active[i + 1 + added].slot].s.until = 0;
+		}
 	}
 	nactive = n;
 }
@@ -161,6 +168,22 @@ static int show(Shown *s, Place *at, Place *one, const u8 *use, const u8 *node, 
 	if (shape_hides(s)) return 2;
 	return s->x1 > 0 && s->x0 < W && s->y1 > 0 && s->y0 < H && s->x1 - s->x0 > .01f && s->y1 - s->y0 > .01f && s->fade > .002f;
 }
+/* Leaves out what lies under one large square that stands still, with a pixel to spare for the soft edges: this can be most of the hundreds that there are. Gives how many stay */
+static int uncovered(int n)
+{
+	enum { LARGE = 40, MOST = 8 };
+	struct { float x0, x1, y0, y1; } over[MOST]; int nover = 0, i = n, k; const int first = shown - list, end = n;
+	while (i-- > first) {
+		const Shown *const s = list[i];
+		for (k = 0; k < nover && !(s->x0 >= over[k].x0 && s->x1 <= over[k].x1 && s->y0 >= over[k].y0 && s->y1 <= over[k].y1); k++) ;
+		if (k < nover) continue;
+		list[--n] = s;
+		if (s->number || !s->upright || s->places > 1 || s->fade < 1 || s->flags & ADDS || s->x1 - s->x0 < LARGE || s->y1 - s->y0 < LARGE || nover == MOST) continue;
+		over[nover].x0 = s->x0 <= 0 ? -1e9f : s->x0 + 1; over[nover].x1 = s->x1 >= W ? 1e9f : s->x1 - 1; over[nover].y0 = s->y0 <= 0 ? -1e9f : s->y0 + 1; over[nover].y1 = s->y1 >= H ? 1e9f : s->y1 - 1; nover++;
+	}
+	shown = list + n; COUNT(C_SHOWN, end - n);
+	return end - n;
+}
 int shapes_at(float time)
 {
 	const int picture = time < 0 ? 0 : time < film_pictures ? (int)time : film_pictures - 1;
@@ -179,7 +202,7 @@ int shapes_at(float time)
 		if (a->s.seen) list[n++] = &a->s;
 	}
 	COUNT(C_SHAPES, nactive);
-	return list + n - shown;
+	return uncovered(n);
 }
 
 Moves shape_moves(int number)
