@@ -161,6 +161,22 @@ static int show(Shown *s, Place *at, Place *one, const u8 *use, const u8 *node, 
 	if (shape_hides(s)) return 2;
 	return s->x1 > 0 && s->x0 < W && s->y1 > 0 && s->y0 < H && s->x1 - s->x0 > .01f && s->y1 - s->y0 > .01f && s->fade > .002f;
 }
+/* Leaves out what lies under one large square that stands still, with a pixel to spare for the soft edges: this can be most of the hundreds that there are. Gives how many stay */
+static int uncovered(int n)
+{
+	enum { LARGE = 40, MOST = 8 };
+	struct { float x0, x1, y0, y1; } over[MOST]; int nover = 0, i = n, k; const int first = shown - list, end = n;
+	while (i-- > first) {
+		const Shown *const s = list[i];
+		for (k = 0; k < nover && !(s->x0 >= over[k].x0 && s->x1 <= over[k].x1 && s->y0 >= over[k].y0 && s->y1 <= over[k].y1); k++) ;
+		if (k < nover) continue;
+		list[--n] = s;
+		if (s->number || !s->upright || s->places > 1 || s->fade < 1 || s->flags & ADDS || s->x1 - s->x0 < LARGE || s->y1 - s->y0 < LARGE || nover == MOST) continue;
+		over[nover].x0 = s->x0 <= 0 ? -1e9f : s->x0 + 1; over[nover].x1 = s->x1 >= W ? 1e9f : s->x1 - 1; over[nover].y0 = s->y0 <= 0 ? -1e9f : s->y0 + 1; over[nover].y1 = s->y1 >= H ? 1e9f : s->y1 - 1; nover++;
+	}
+	shown = list + n; COUNT(C_SHOWN, end - n);
+	return end - n;
+}
 int shapes_at(float time)
 {
 	const int picture = time < 0 ? 0 : time < film_pictures ? (int)time : film_pictures - 1;
@@ -179,7 +195,7 @@ int shapes_at(float time)
 		if (a->s.seen) list[n++] = &a->s;
 	}
 	COUNT(C_SHAPES, nactive);
-	return list + n - shown;
+	return uncovered(n);
 }
 
 Moves shape_moves(int number)

@@ -47,7 +47,7 @@ typedef struct { float w, h, dx, dy, x, y; int pictures; } Moves;
 Moves shape_moves(int number);
 
 #ifdef HOST                             /* what a picture asks of the CPU: tools/costs.py makes clocks of it */
-enum { C_ROWS, C_LAYS, C_RAMPS, C_COLUMNS, C_WORK, C_SPANS, C_EDGES, C_LOOKS, C_SHAPES, C_AREAS, COUNTS };
+enum { C_ROWS, C_LAYS, C_RAMPS, C_COLUMNS, C_WORK, C_SPANS, C_EDGES, C_LOOKS, C_SHAPES, C_AREAS, C_SHOWN, COUNTS };
 extern int counts[COUNTS];
 #define COUNT(what, n) (counts[what] += (n))
 #else
