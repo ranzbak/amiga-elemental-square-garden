@@ -3,7 +3,7 @@
 Paul, 2026-12-29: "Most ideal is when we can identify the shapes and sizes, and make that into a data file we feed to a vector engine. like what many project has done with 'bad apple'."
 
 ## Goal
-The film in real time, exact in shape and movement: RTG 640x360 aiming at 60 pictures a second, AGA aiming at 50. AMMX if there is one, else C with the same pictures. 16 bit sound (AHI, Toccata) or Paula.
+The film in real time, exact in shape and movement: RTG 640x360 and AGA, both at 50 pictures a second at most (PAL; Paul, 2026-12-30), with three buffers. AMMX if there is one, else C with the same pictures. 16 bit sound (AHI, Toccata) or Paula.
 Not: a video player, a stock A1200, the "30 FPS VERSION" card.
 
 ## The way

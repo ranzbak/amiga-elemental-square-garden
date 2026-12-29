@@ -1,0 +1,17 @@
+# E05 The Amiga program, RTG
+
+## Goal
+The film on a Picasso96 screen, 640x360 in 16 bits: the 3D engine if it is there, else the CPU (E04).
+
+## Acceptance
+- Three screen buffers, and never a picture drawn into one that is still seen (Paul, 2026-12-30).
+- At most 50 pictures a second (Paul: PAL, as AGA).
+- `STATS` as in Masagin.
+
+## Notes
+- With Picasso96 on the board `ChangeScreenBuffer()` waits for nothing, and a flip shows from the next frame on. So three buffers alone are not enough: wait until 20 ms after the flip before the last one, as `off_screen()` in `../masagin-honig/src/amiga.c`.
+  To be proven on the board with masagin10.
+- 50 pictures a second look even only on a screen of 50 Hz. On one of 60 Hz every fifth picture stays for two frames. So look for a mode of 50 Hz first, and say what was found.
+- The film has 60 pictures a second; the data give the shapes at any time, so 50 is no loss but the time between pictures.
+- 50 a second is 2.27 M clocks a picture at 113.44 MHz, for all of it; 60 was 1.89 M.
+- Whether the engine is there and works has to be known before the lists are made.
