@@ -19,8 +19,9 @@ def group(g, name):
 
 class Level:
     """One layer in the chain from the film down to a solid or an outline."""
-    def __init__(self, comp, layer):
+    def __init__(self, comp, layer, nested):
         self.layer, self.comp, self.blur = layer, comp, layer.blur
+        self.nested = nested
         self.parents = []
         ids = {l.id: l for l in comp.layers}
         l = layer
@@ -30,7 +31,8 @@ class Level:
         self.cache = {}
 
     def inner(self, t):
-        return (t - self.layer.start) / self.layer.stretch
+        """The time in the layer's source. Keys are not stretched: they count from the layer's start."""
+        return (t - self.layer.start) / (self.layer.stretch if self.nested else 1)
 
     def matrix(self, t):
         t = round(t, 9)
@@ -38,7 +40,7 @@ class Level:
         if m is None:
             m = UNIT
             for l in self.parents:
-                m = mul(self.own(l, (t - l.start) / l.stretch), m)
+                m = mul(self.own(l, t - l.start), m)
             self.cache[t] = m
         return m
 
@@ -55,7 +57,7 @@ class Level:
 
     def opacity(self, t):
         p = dict(group(self.layer.props, 'ADBE Transform Group')).get('ADBE Opacity')
-        return motion.value(p, self.inner(t))[0] if p else 1.0
+        return motion.value(p, t - self.layer.start)[0] if p else 1.0
 
     def shown(self, t):
         """on at this time of its composition? A layer starts at the first frame at or after its in point."""
@@ -157,7 +159,7 @@ def leaves(project, comp, chain, tints):
         if l.adjust or l.three or l.matte or l.auto or l.mode not in (2, 4):
             unsupported.add('layer switches of %d %s' % (l.id, l.name))
         src = project[l.src] if l.src else None
-        lv = Level(comp, l)
+        lv = Level(comp, l, bool(src and src.kind == 'comp'))
         ch, ti = chain + [lv], tints + [l]
         masks = [dict(m) for a, m in group(l.props, 'ADBE Mask Parade') if a == 'ADBE Mask Atom']
         if src is None:

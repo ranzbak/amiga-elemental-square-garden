@@ -27,8 +27,8 @@ def ease(k0, k1, i, v0, v1, t):
     if lin0 and lin1:
         return v0 + (v1 - v0) * x
     mean = (v1 - v0) / dt
-    so, io = (mean if lin0 else k0.so[i]), k0.io[i]
-    si, ii = (mean if lin1 else k1.si[i]), k1.ii[i]
+    so, io = (mean, 1/6) if lin0 else (k0.so[i], k0.io[i])
+    si, ii = (mean, 1/6) if lin1 else (k1.si[i], k1.ii[i])
     u = solve(io, 1 - ii, x)
     return bezier(v0, v0 + so*io*dt, v1 - si*ii*dt, v1, u)
 

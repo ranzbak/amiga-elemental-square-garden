@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { UPRIGHT = 1, OPAQUE = 2, BLUR = 4, FADES = 8, TURNS = 16, ADDS = 32, BITMAP = 64 };
+enum { UPRIGHT = 1, OPAQUE = 2, BLUR = 4, FADES = 8, TURNS = 16, ADDS = 32, BITMAP = 64, BENT = 128 };
 
 static uint8_t *d;
 static int W, H;
@@ -32,23 +32,19 @@ static Place between(Place p, Place q, double f)
     return (Place){ mix(p.a,q.a,f), mix(p.b,q.b,f), mix(p.c,q.c,f), mix(p.d,q.d,f), mix(p.x,q.x,f), mix(p.y,q.y,f) };
 }
 
-/* A use's place at shutter open and close, and its opacity, in one picture */
-static double track(uint32_t o, int flags, int first, int picture, Place *open, Place *shut)
+/* A use's places while the shutter is open (at open, where the way bends, at close) and its opacity, in one picture */
+static double track(uint32_t o, int flags, int picture, Place *way)
 {
-    int size = 4 + (flags & TURNS ? 24 : 16) * (flags & BLUR ? 2 : 1) + (flags & FADES ? 4 : 0);
+    int n = flags & BENT ? 3 : flags & BLUR ? 2 : 1, size = 4 + (flags & TURNS ? 24 : 16) * n + (flags & FADES ? 4 : 0);
     while (u2(o+2) && (int)(u2(o) + u2(o+2)) <= picture) o += size;
     double f = u2(o+2) ? (picture - (int)u2(o)) / (double)u2(o+2) : 0;
-    (void)first;
-    Place p[2][2]; double fade[2] = { 1, 1 };
+    Place p[2][3]; double fade[2] = { 1, 1 };
     for (int i = 0; i < 2; i++) {
         uint32_t q = o + (f > 0 ? i : 0) * size + 4;
-        q = get(q, flags & TURNS, &p[i][0]);
-        if (flags & BLUR) q = get(q, flags & TURNS, &p[i][1]);
-        else p[i][1] = p[i][0];
+        for (int j = 0; j < n; j++) q = get(q, flags & TURNS, &p[i][j]);
         if (flags & FADES) fade[i] = fx(q);
     }
-    *open = between(p[0][0], p[1][0], f);
-    *shut = between(p[0][1], p[1][1], f);
+    for (int j = 0; j < n; j++) way[j] = between(p[0][j], p[1][j], f);
     return mix(fade[0], fade[1], f);
 }
 
@@ -119,19 +115,27 @@ static void shape(uint32_t s, Place m, double w)
 
 static double far(double a, double b, double c, double d) { double x = fabs(a-c), y = fabs(b-d); return x > y ? x : y; }
 
-static void draw(uint32_t u, int picture)
+/* The shape on its way from o to c, weight w: enough copies that none is over a pixel from the next */
+static void sweep(uint32_t s, Place o, Place c, double w)
 {
-    int flags = u2(u+2); uint32_t colour = u4(u+4), s = u4(20) + 8*u2(u);
-    Place o, c;
-    double fade = track(u4(u+12), flags, u2(u+8), picture, &o, &c);
     double way = far(o.x, o.y, c.x, c.y), t;
     if ((t = far(o.x+o.a, o.y+o.b, c.x+c.a, c.y+c.b)) > way) way = t;
     if ((t = far(o.x+o.c, o.y+o.d, c.x+c.c, c.y+c.d)) > way) way = t;
     if ((t = far(o.x+o.a+o.c, o.y+o.b+o.d, c.x+c.a+c.c, c.y+c.b+c.d)) > way) way = t;
     int n = 1 + (int)(way * W / u2(8));
-    if (n > 64) n = 64;
+    if (n > 256) n = 256;
+    for (int i = 0; i < n; i++) shape(s, between(o, c, (i+0.5)/n), w/n);
+}
+
+static void draw(uint32_t u, int picture)
+{
+    int flags = u2(u+2); uint32_t colour = u4(u+4), s = u4(20) + 8*u2(u);
+    Place way[3];
+    double fade = track(u4(u+12), flags, picture, way), bend = u4(36) / 65536.0;
     top = H; bottom = 0;
-    for (int i = 0; i < n; i++) shape(s, between(o, c, (i+0.5)/n), 1.0/n);
+    if (!(flags & BLUR)) shape(s, way[0], 1);
+    else if (!(flags & BENT)) sweep(s, way[0], way[1], 1);
+    else { sweep(s, way[0], way[1], bend); sweep(s, way[1], way[2], 1 - bend); }
     float rgb[3] = { colour >> 16 & 255, colour >> 8 & 255, colour & 255 };
     for (int y = top; y < bottom; y++) {
         float *r = acc + y*(W+2), *q = pic + 3*y*W; double a = 0;

@@ -10,9 +10,12 @@ from flatten import FIRST, RATE, SHUTTER, UNIT, box
 from motion import mul
 
 W, H = 1280, 720
+BEND = 1.0              # a way that bends less than this, in the same pixels, counts as straight
 PLACE = 1 / 16          # a track may be this far off, in pixels of 1280x720
 FADE = 1 / 512
-UPRIGHT, OPAQUE, BLUR, FADES, TURNS, ADDS, BITMAP = 1, 2, 4, 8, 16, 32, 64
+UPRIGHT, OPAQUE, BLUR, FADES, TURNS, ADDS, BITMAP, BENT = 1, 2, 4, 8, 16, 32, 64, 128
+MIDDLE = 1.0                                    # keys are on whole pictures: a way may bend there while the shutter is open
+WEIGHT = (MIDDLE - SHUTTER[0]) / (SHUTTER[1] - SHUTTER[0])
 
 
 def times(chain, picture):
@@ -28,17 +31,68 @@ def times(chain, picture):
 
 
 def places(chain, ts):
-    """Where the unit of the last level is, at shutter open and close"""
+    """Where each level is at shutter open, at the bend, and at close"""
     out = []
     blurred = any(lv.blur for lv in chain)
-    for s in SHUTTER if blurred else (0,):
-        m, blur = UNIT, False
+    for s in (SHUTTER[0], MIDDLE, SHUTTER[1]) if blurred else (0,):
+        ms, blur, wait = [], False, s / RATE
         for lv, t in zip(chain, ts):
             if lv.blur is not None:
                 blur = lv.blur
-            m = mul(m, lv.matrix(t + s/RATE if blur else t))
-        out.append(m)
-    return out * (2 if len(out) == 1 else 1)
+            ms.append(lv.matrix(t + wait if blur else t))
+            wait = lv.inner(t + wait) - lv.inner(t)
+        out.append(ms)
+    return out * (3 if len(out) == 1 else 1)
+
+
+def product(ms):
+    m = UNIT
+    for x in ms:
+        m = mul(m, x)
+    return m
+
+
+def crop(ms, base, whole, clips, name):
+    """The shape's matrix after its compositions have cut it off at their edges, or None if nothing is left.
+    A full square stays one if it stands upright in the composition; other shapes are kept or dropped as a whole."""
+    m = base
+    done = len(ms)
+    for n, comp, mask in sorted(clips, key=lambda c: -c[0]):
+        m, done = mul(product(ms[n:done]), m), n
+        x0, y0, x1, y1 = box(corners(m))
+        w = [0, 0, comp.w, comp.h]
+        inverted = False
+        if mask:
+            q = box(flatten.scaled(mask['ADBE Mask Shape'].outlines[0], comp.w, comp.h))
+            if mask['mkif'][0]:
+                inverted = True
+            else:
+                w = [max(w[0], q[0]), max(w[1], q[1]), min(w[2], q[2]), min(w[3], q[3])]
+        if inverted:
+            if x0 >= q[0] and x1 <= q[2] and y0 >= q[1] and y1 <= q[3]:
+                return None
+            if x1 > q[0] and x0 < q[2] and y1 > q[1] and y0 < q[3]:
+                cut[name + ' (inverted mask)'] = cut.get(name + ' (inverted mask)', 0) + 1
+        if x0 >= w[0] and y0 >= w[1] and x1 <= w[2] and y1 <= w[3]:
+            continue
+        if x0 >= w[2] or y0 >= w[3] or x1 <= w[0] or y1 <= w[1]:
+            return None
+        screen = box(corners(mul(product(ms[:n]), flatten.rect(*w))))
+        if screen[0] <= 0 and screen[1] <= 0 and screen[2] >= W and screen[3] >= H:
+            continue
+        if whole and is_upright(m):
+            m = flatten.rect(max(x0, w[0]), max(y0, w[1]), min(x1, w[2]), min(y1, w[3]))
+        else:
+            cut[name] = cut.get(name, 0) + 1
+    return mul(product(ms[:done]), m)
+
+
+cut = {}
+
+
+def is_upright(m):
+    a, b, c, d, _, _ = m
+    return min(abs(a) + abs(d), abs(b) + abs(c)) < 1e-6 * (abs(a) + abs(b) + abs(c) + abs(d))
 
 
 def corners(m):
@@ -75,17 +129,10 @@ def oriented(c, all_):
     return c if (area > 0) == (depth % 2 == 0) else c[::-1]
 
 
-def upright(m, whole):
-    """a..d as positive width and height if the shape is the full square and stands upright"""
-    a, b, c, d, x, y = m
-    if whole:
-        if abs(a) + abs(d) < 1e-6 * (abs(b) + abs(c)):      # a quarter turn
-            a, b, c, d = c, d, a, b
-        if a < 0:
-            x, y, a, b = x+a, y+b, -a, -b
-        if d < 0:
-            x, y, c, d = x+c, y+d, -c, -d
-    return a, b, c, d, x, y
+def upright(m):
+    """The same square with a positive width and height and no turn"""
+    x0, y0, x1, y1 = box(corners(m))
+    return x1-x0, 0, 0, y1-y0, x0, y0
 
 
 def nodes(v, tol):
@@ -128,24 +175,24 @@ def main(project, bitmaps, film, out):
             l.size = (src.w, src.h) if src else (0, 0)
     shapes, uses = Shapes(), []
     end = 4745
-    stats = dict(clipped=set())
     for chain, outline, colour, layers, clips in flatten.leaves(p, p[2], [], []):
+        clips = clips or []
         if colour is None:
             continue
-        rows, first, look = [], None, None
+        rows, first, look, bent = [], None, None, False
 
         def close():
-            nonlocal rows
+            nonlocal rows, bent
             if rows:
-                uses.append((number, look, first, rows, layers))
-            rows = []
+                uses.append((number, look, first, rows, bent))
+            rows, bent = [], False
         number, base, last_scale = 0, UNIT, None
         if outline:
             big = 0
             for f in pictures(chain, end):
                 ts = times(chain, f)
                 if ts:
-                    a, b, c, d, _, _ = places(chain, ts)[0]
+                    a, b, c, d, _, _ = product(places(chain, ts)[0])
                     big = max(big, abs(a), abs(b), abs(c), abs(d))
             if not big:
                 continue
@@ -160,61 +207,73 @@ def main(project, bitmaps, film, out):
                 o *= lv.opacity(t)
             col = colour
             for lv, l in list(zip([c for c in chain if c.blur is not None], layers))[::-1]:
-                g = flatten.tint(l, ts[chain.index(lv)])
+                g = flatten.tint(l, ts[chain.index(lv)] - l.start)
                 if g:
                     col = tuple(g(x) for x in col)
-            m = [upright(mul(q, base), number == 0) for q in places(chain, ts)]
-            pts = corners(m[0]) + corners(m[1])
+            m = [crop(q, base, number == 0, clips, chain[-1].layer.name if hasattr(chain[-1], 'layer') else str(layers[-1].id)) for q in places(chain, ts)]
+            if None in m:
+                close()
+                continue
+            stands = number == 0 and all(map(is_upright, m))
+            if stands:
+                m = [upright(q) for q in m]
+            pts = sum(map(corners, m), [])
+            c = np.array([corners(q) for q in m])
+            bends = np.abs(c[0] + (c[2]-c[0])*WEIGHT - c[1]).max() > BEND
             x0, y0, x1, y1 = box(pts)
             if o <= 0 or x1 <= 0 or y1 <= 0 or x0 >= W or y0 >= H or x1-x0 < 1e-3 or y1-y0 < 1e-3:
                 close()
                 continue
-            k = tuple(round(min(max(x, 0), 1) * 255) for x in col), any(l.mode == 4 for l in layers)
+            k = tuple(round(min(max(x, 0), 1) * 255) for x in col), any(l.mode == 4 for l in layers), stands
             if rows and k != look:
                 close()
             if not rows:
                 first, look = f, k
-            rows.append(m[0] + m[1] + (o,))
+            bent |= bool(bends)
+            rows.append(m[0] + m[1] + m[2] + (o,))
         close()
     print(len(uses), 'uses', len(shapes.all), 'shapes')
     write(out, shapes, uses, end)
     for u in sorted(flatten.unsupported):
         print('NOT SUPPORTED:', u)
+    for n, c in cut.items():
+        print('NOT CUT at the edge of its composition:', n, c, 'pictures')
 
 
 def write(out, shapes, uses, end):
     table, tracks, total = [], bytearray(), 0
     fix = lambda x: round(x * 65536)
-    for number, (colour, adds), first, rows, layers in uses:
+    for number, (colour, adds, stands), first, rows, bent in uses:
         v = np.array(rows)
         # the corners decide how far a track may be off
-        c = np.concatenate([v[:, 4:6], v[:, 4:6] + v[:, 0:2], v[:, 4:6] + v[:, 2:4],
-                            v[:, 10:12], v[:, 10:12] + v[:, 6:8], v[:, 10:12] + v[:, 8:10], v[:, 12:] * (PLACE/FADE)], 1)
+        c = np.concatenate([x for q in (v[:, 0:6], v[:, 6:12], v[:, 12:18])
+                            for x in (q[:, 4:], q[:, 4:] + q[:, :2], q[:, 4:] + q[:, 2:4])] + [v[:, 18:] * (PLACE/FADE)], 1)
         at = nodes(c, PLACE)
         flags = 0
-        if (np.abs(v[:, [1, 2, 7, 8]]) < 1e-3).all():
-            flags |= UPRIGHT if number == 0 else 0
-        else:
+        if stands:
+            flags |= UPRIGHT
+        elif (np.abs(v[:, [1, 2, 7, 8, 13, 14]]) > 1e-3).any():
             flags |= TURNS
-        if (v[:, 12] > 1 - 1e-6).all():
+        if (v[:, 18] > 1 - 1e-6).all():
             flags |= OPAQUE if not adds else 0
-        if len(at) > 1 and (v[:, 12] != v[0, 12]).any() or v[0, 12] < 1:
+        if len(at) > 1 and (v[:, 18] != v[0, 18]).any() or v[0, 18] < 1:
             flags |= FADES
-        if (np.abs(c[:, :6] - c[:, 6:12]) > 1/256).any():
-            flags |= BLUR
+        if (np.abs(c[:, :6] - c[:, 12:18]) > 1/256).any():
+            flags |= BLUR | (BENT if bent else 0)
         if adds:
             flags |= ADDS
         off = len(tracks)
         for i, j in zip(at, at[1:] + [None]):
             tracks += struct.pack('>2H', first + i, j - i if j else 0)
-            for m in (v[i, 0:6], v[i, 6:12]) if flags & BLUR else (v[i, 0:6],):
+            for q in (0, 6, 12) if flags & BENT else (0, 12) if flags & BLUR else (0,):
+                m = v[i, q:q+6]
                 m = [fix(x) for x in m]
                 assert max(map(abs, m)) < 1 << 31, (number, first, m)
                 tracks += struct.pack('>4i', m[4], m[5], m[0], m[3])
                 if flags & TURNS:
                     tracks += struct.pack('>2i', m[1], m[2])
             if flags & FADES:
-                tracks += struct.pack('>i', fix(v[i, 12]))
+                tracks += struct.pack('>i', fix(v[i, 18]))
         total += len(at)
         table.append((number, flags, colour, first, len(rows), off))
     head = 48
@@ -231,7 +290,7 @@ def write(out, shapes, uses, end):
     size = o_tracks + len(tracks)
     with open(out, 'wb') as f:
         f.write(struct.pack('>4s4H9I', b'ESGS', 1, RATE, W, H, end, len(shapes.all), o_shapes, len(uses), o_uses,
-                            o_starts, 0, 0, size))
+                            o_starts, round(WEIGHT * 65536), 0, size))
         for i in range(len(shapes.all)):
             o, a, b = struct.unpack_from('>I2H', stable, 8*i)
             f.write(struct.pack('>I2H', o + o_points, a, b))
