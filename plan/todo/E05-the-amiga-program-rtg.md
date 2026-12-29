@@ -18,4 +18,9 @@ The film on a Picasso96 screen, 640x360 in 16 bits: the 3D engine if it is there
 - 50 a second is 2.27 M clocks a picture at 113.44 MHz, for all of it; 60 was 1.89 M.
 - Whether the engine is there and works has to be known before the lists are made.
 - Take the keys, the counter, `STATS`, `FROM` and `TIME` from Masagin's `src/amiga.c`: its counter comes from Ink. The engine draws straight into the card's buffer, so the digits are written after it has ended.
-- The Ink session was asked on 2026-12-30 what its code does not say (digits over the engine's pictures, keys without the OS, timing).
+- From the Ink session, which made Ink, Mesh and Beta (2026-12-30):
+  - The digits could be the engine's last jobs of the picture: a black box, then runs of one colour. Then nothing has to be waited for, and the CPU does not touch the card. That is reasoned, nobody has tried it. With the CPU: only after bit 0 of `$DFF264` is clear, and before the flip.
+  - Digits stay in the buffers where a picture is not drawn anew each time: put them where it always is, or clear them in all three after F1 goes off. (The film's pictures are drawn whole.)
+  - A held F1 must not switch to and fro: ignore `IEQUALIFIER_REPEAT`. Ctrl-C and a mouse button end the film, too; a button that was down at the start does not count.
+  - `STATS`: the E clock, not ticks of 50 Hz. For each scene the slowest picture beside the mean, and a line of its own for waiting for the engine.
+  - Without the OS: hold the keyboard's handshake for 3 raster lines, not a counted loop; hand back the CIA bits that are not ours with `SetICR()` at the end.
