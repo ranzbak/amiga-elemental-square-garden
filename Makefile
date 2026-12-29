@@ -1,11 +1,15 @@
 # make         build/squares.dat from the release
 # make film    ~/.cache/esg/compare.mp4, the film left and ours right
-# make check   the test of the easing, then every picture against the film
+# make engine  ~/.cache/esg/engine.mp4, the film left and the 3D engine's pictures right
+# make check   the tests, then every picture of ours and of the engine against the film (half an hour)
 # make count   the figures of docs/data.md
 RELEASE = $(HOME)/.cache/esg/orig/x
 WORK = $(RELEASE)/Bonus/Work_files
 AVI = $(RELEASE)/HBC-00002_Elemental_Square_Garden_60fps.avi
 SIDE = $(HOME)/.cache/esg/compare.mp4
+SIDE_ENGINE = $(HOME)/.cache/esg/engine.mp4
+# a python 3 with the module unicorn
+UNICORN = $(HOME)/.cache/asd-meta/venv/bin/python3
 PYTHON = nice -n 19 python3 -I
 CC = gcc -O3 -march=native -ffast-math -Wall -Wextra
 
@@ -44,12 +48,23 @@ build:
 film: build/film build/squares.dat
 	$(PYTHON) tools/side.py $^ $(AVI) $(SIDE)
 
-check: build/film build/squares.dat
+engine: build/play build/squares.dat
+	$(PYTHON) tools/side.py $^ $(AVI) $(SIDE_ENGINE) 1
+
+# the same with checks of each access, for some pictures of each part
+build/play_san: tools/play.c $(PLAY) $(wildcard src/*.h tools/honig/*.h) | build
+	gcc -g -O1 -fsanitize=address,undefined -fno-sanitize=shift -fno-sanitize-recover -DHOST -fno-math-errno -w -o $@ tools/play.c $(PLAY) -lm
+
+check: build/film build/squares.dat build/play build/play_san build/render68k.elf build/engine.so
 	$(PYTHON) tests/test_motion.py
-	$(PYTHON) tools/check.py $^ $(AVI)
+	$(PYTHON) tests/test_times.py build/play build/squares.dat
+	nice -n 19 build/play_san build/squares.dat 0 80 59.7 costs > /dev/null
+	nice -n 19 $(UNICORN) tools/enginecheck.py build/render68k.elf build/engine.so build/squares.dat 0 67
+	$(PYTHON) tools/check.py build/film build/squares.dat $(AVI)
+	$(PYTHON) tools/check.py build/film build/squares.dat $(AVI) build/play
 
 count: build/count build/squares.dat
 	nice -n 19 $^
 
-.PHONY: film check count flags
+.PHONY: film engine check count flags
 .DELETE_ON_ERROR:

@@ -3,7 +3,6 @@
 
 enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define COPY_WAY 5.f                    /* pixels that an outline moves from one of its copies to the next */
-#define SEEN .06f                       /* so far, in pixels, an outline may be off its curve */
 #define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next */
 enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, MOSTLOOKS = 8, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
 
@@ -15,7 +14,7 @@ typedef struct { s16 next, owner, still, moves; int now, by, h, wide, y0, y1; } 
 /* A turned square at a moment: its corners round from the topmost one, bottom is the lowest one. Its sides go down from corner to corner, one this way round and one the other. at: the corner before the
    row; now: where the side is at the row's top, and then by more a row for so many rows. whole: its share of the time from the look before, of ONE; still to moves: it is as high as the row is */
 typedef struct { float x[4], y[4]; int now[2], by[2], whole; s16 rows[2], still, moves; signed char bottom, at[2]; } Look;
-typedef struct { float x, y, mx, my; } Corner;           /* and its way */
+typedef struct { int x, y, mx, my; } Corner;             /* in FINE steps; and its way to the next copy */
 /* How a shape covers a row, from row to row. x: where that begins, is even (of c), is not any more, and ends; cover: its points, if it is not only that; due: the row where it has to be worked out again.
    From still to moves it stays the same, else for so many rows at a time as each says; end is not one of them. Kept to 64 bytes, for all that is looked at has to stay in the cache */
 enum { PLAIN, SWEPT, TURNED, OUTLINE };
@@ -246,49 +245,54 @@ static void add_looks(const Shown *s, Track *t, int row)
 }
 static void add_edges(const Shown *s, int owner, const Place *p, const Place *q, float share)
 {
-	const Place way = { q->x - p->x, q->y - p->y, q->a - p->a, q->d - p->d, q->b - p->b, q->c - p->c }, to = { p->x + way.x * .5f, p->y + way.y * .5f, p->a + way.a * .5f, p->d + way.d * .5f, p->b + way.b * .5f, p->c + way.c * .5f };
+	const Place way = { q->x - p->x, q->y - p->y, q->a - p->a, q->d - p->d, q->b - p->b, q->c - p->c };
 	const float far = way_of(p, q);
-	const int contours = u2(SHAPE(s) + 4), copies = far < COPY_WAY ? 1 : far > COPY_WAY * MOSTCOPIES ? MOSTCOPIES : up(far / COPY_WAY);
+	const int contours = u2(SHAPE(s) + 4), moves = far >= 1, copies = far < COPY_WAY ? 1 : far > COPY_WAY * MOSTCOPIES ? MOSTCOPIES : up(far / COPY_WAY);
 	const u8 *const counts = film + u4(SHAPE(s)), *points = counts + 2 * (contours + (contours & 1));
-	const float by = 1.f / copies, h = (to.a * to.d - to.b * to.c < 0 ? -share : share) * by, spread = far + 2;
+	/* in the middle of the first copy's way; k and g make FINE steps of the points in the file */
+	const float by = 1.f / copies, f = .5f * by, k = FINE / 16384.f, g = k * by, x = (p->x + way.x * f) * FINE, y = (p->y + way.y * f) * FINE;
+	const float a = (p->a + way.a * f) * k, b = (p->b + way.b * f) * k, c = (p->c + way.c * f) * k, d = (p->d + way.d * f) * k;
+	const int h = (int)((a * d - b * c < 0 ? -share : share) * by), spread = fine(far + 2);
 	static Corner corner[MOSTCORNERS + 1];
-	int k, c, i;
-	for (c = 0; c < contours; c++) {
-		const int n = u2(counts + 2 * c);
-		float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f, area = 0; Corner at, *kept = corner;
+	int m, i, copy;
+	for (m = 0; m < contours; m++) {
+		const int n = u2(counts + 2 * m);
+		int left = RIGHTMOST, right = -RIGHTMOST, top = RIGHTMOST, bottom = -RIGHTMOST, area = 0; Corner at, *kept = corner, *e;
 		if (n > MOSTCORNERS) return;
-		/* in the middle of its way. Points that are not seen at this size are left out: the area that goes with them is that of an arc over the line */
+		/* points that are not seen at this size are left out: the area that goes with them is that of an arc over the line, and that may be 1/16 pixel high */
 		for (i = 0; i <= n; i++) {
 			const u8 *const w = points + 4 * (i == n ? 0 : i);
-			const float u = (s16)u2(w) * (1 / 16384.f), v = (s16)u2(w + 2) * (1 / 16384.f), X = to.x + to.a * u + to.c * v, Y = to.y + to.b * u + to.d * v;
+			const float u = (s16)u2(w), v = (s16)u2(w + 2); const int X = (int)(x + a * u + c * v), Y = (int)(y + b * u + d * v);
 			if (i) {
-				const float x = X - kept->x, y = Y - kept->y;
-				area += __builtin_fabsf((at.x - kept->x) * y - (at.y - kept->y) * x);
-				if (area * .75f > SEEN * (__builtin_fabsf(x) + __builtin_fabsf(y))) { *++kept = at; area = 0; }
+				const int x = X - kept->x >> 8, y = Y - kept->y >> 8, z = (at.x - kept->x >> 8) * y - (at.y - kept->y >> 8) * x;
+				area += z < 0 ? -z : z;
+				if (area * 3 > 4 * ((x < 0 ? -x : x) + (y < 0 ? -y : y))) { *++kept = at; area = 0; }
 			}
-			at.x = X; at.y = Y; at.mx = way.x + way.a * u + way.c * v; at.my = way.y + way.b * u + way.d * v;
+			at.x = X; at.y = Y;
+			if (moves) { at.mx = (int)(way.x * FINE * by + (way.a * u + way.c * v) * g); at.my = (int)(way.y * FINE * by + (way.b * u + way.d * v) * g); } else at.mx = at.my = 0;
 			if (!i) *kept = at;
-			left = least(left, X); right = most(right, X); top = least(top, Y); bottom = most(bottom, Y);
+			if (X < left) left = X;
+			if (X > right) right = X;
+			if (Y < top) top = Y;
+			if (Y > bottom) bottom = Y;
 		}
 		points += 4 * n;
-		if (right < -spread || left > W + spread || bottom <= -far || top >= H + far) continue;         /* beside the picture both of its sides are, too */
+		if (right < -spread || left > W * FINE + spread || bottom <= -spread || top >= H * FINE + spread) continue;              /* beside the picture both of its sides are, too */
 		*++kept = *corner;
-		for (k = 0; k < copies; k++) {
-			const float f = (k + .5f) * by - .5f; const Corner *g;
-			for (g = corner; g != kept; g++) {
-				const Corner *a = g, *b = g + 1;
-				float ax, ay, bx, by_, share_ = -h, step; Edge *const e = edge + nedges; int first;
-				ay = a->y + a->my * f; by_ = b->y + b->my * f;
-				if (ay > by_) { const Corner *const t = a; const float o = ay; a = b; b = t; ay = by_; by_ = o; share_ = h; }
-				if (by_ - ay < .001f || by_ <= 0 || ay >= H) continue;
-				ax = a->x + a->mx * f; bx = b->x + b->mx * f;
-				if (ax > W + spread && bx > W + spread || nedges == MOSTEDGES) continue;
-				step = (bx - ax) / (by_ - ay);
-				e->y0 = fine(ay); e->y1 = fine(by_); e->h = (int)share_; e->owner = owner; e->by = fine(step); e->still = within(up(ay)); e->moves = within(down(by_));
-				e->wide = far < 1 ? 0 : fine(__builtin_fabsf((a->mx + b->mx) - step * (a->my + b->my)) * .25f * by);
-				e->now = fine(ax + (most(ay, 0) - ay) * step);
-				first = within(down(ay)); e->next = first_edge[first]; first_edge[first] = nedges++;
+		for (copy = 0; copy < copies; copy++) for (e = corner; e != kept; e++) {
+			const Corner *a = e, *b = e + 1; int share_ = -h, high, first; Edge *const t = edge + nedges;
+			if (a->y > b->y) { a = b; b = e; share_ = h; }
+			high = b->y - a->y;
+			if (high && b->y > 0 && a->y < H * FINE && (a->x < W * FINE + spread || b->x < W * FINE + spread) && nedges < MOSTEDGES) {
+				t->y0 = a->y; t->y1 = b->y; t->h = share_; t->owner = owner; t->still = within(a->y + FINE - 1 >> 12); t->moves = within(b->y >> 12); t->now = a->x;
+				t->by = high == FINE ? b->x - a->x : (int)((float)(b->x - a->x) / (float)(high < FINE / 64 ? FINE / 64 : high) * FINE);
+				if (a->y < 0) t->now -= (int)((float)a->y * (float)t->by * (1.f / FINE));
+				t->wide = 0;
+				if (moves) { const int w = a->mx + b->mx - (int)((float)t->by * (float)(a->my + b->my) * (1.f / FINE)); t->wide = (w < 0 ? -w : w) >> 2; }
+				first = within(a->y >> 12); t->next = first_edge[first]; first_edge[first] = nedges++;
 			}
+			e->x += e->mx; e->y += e->my;           /* to the next copy */
+			if (e + 1 == kept) *kept = *corner;
 		}
 	}
 }
