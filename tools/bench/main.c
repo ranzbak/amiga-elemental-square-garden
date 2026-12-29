@@ -41,8 +41,8 @@ int main(void)
 	span = (Span *)((u32)lists + 15 & ~15); bands = (Band *)(span + MOSTSPANS); area = (Area *)(bands + MOSTBANDS); texture = known_;
 	for (i = 0; i < sizeof known / 10; i++) { texture[i].sizes = known[i][0]; texture[i].size = known[i][1]; texture[i].w = known[i][2]; texture[i].h = known[i][3]; texture[i].down = known[i][4]; }
 	for (i = 0; i < sizeof times / 4; i++) {
-		u32 t, c[2];
-		for (j = 0; j < 2; j++) {
+		u32 t, c[2] = { 0, 0 };
+		for (j = ONLY_WARM; j < 2; j++) {
 			if (times[i] >= 1) engine_picture(times[i] - 1, 0, 1280);
 			if (!j) __asm__ volatile("nop\n cpusha %bc\n nop");
 			else stamp();

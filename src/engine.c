@@ -4,7 +4,7 @@
 #include "lines.h"
 
 enum { MODE_BILINEAR = 1, MODE_16BIT = 4, MODE_ADD = 0x40, MODE_MULTIPLY = 0x80, MODE_CLAMP = 0x100 };
-enum { MOSTSPANS = 65536, MOSTBANDS = H, MOSTAREAS = 512 };
+enum { MOSTSPANS = 40960, MOSTBANDS = H, MOSTAREAS = 256 };
 
 /* pixels side by side: bytes from the row's first pixel, how many, light and what a pixel adds to it */
 typedef struct { u16 x, n; u32 light; } Span;
@@ -162,7 +162,7 @@ static void to_spans(const Point *p, int y, int rows)
 		x = end;
 	}
 	b->y = y; b->rows = rows; b->from = nspans; b->n = s - first;
-	nbands++; nspans = s - span;
+	nbands++; nspans = s - span; COUNT(C_SPANS, b->n);
 }
 /* A texture with its texel u, v (its middle) at the first pixel's middle; all in texels. light: 0 to 1. rows, n: may be off the picture */
 static void add_area(u32 tex, int size, int mode, u32 colour, float light, int x, int y, int n, int rows, float u, float v, float du, float dv)
@@ -175,7 +175,7 @@ static void add_area(u32 tex, int size, int mode, u32 colour, float light, int x
 	if (n <= 0 || rows <= 0 || !l || nareas == MOSTAREAS) return;
 	a->tex = tex; a->size = size; a->mode = mode; a->colour = colour; a->light = (u32)l << 24;
 	a->u = (int)(u * one); a->v = (int)(v * one); a->du = (int)(du * one); a->dv = (int)(dv * one); a->x = x; a->y = y; a->n = n; a->rows = rows;
-	nareas++;
+	nareas++; COUNT(C_AREAS, 1);
 }
 static void add_bitmap(const Shown *s, const Texture *t, int mode, float light)
 {

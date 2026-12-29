@@ -1,10 +1,10 @@
 /* Shapes as lines of grey: where they cover a pixel in part, for they end there or move, the grey runs evenly from one point of a line to the next */
 #include "lines.h"
 
-enum { ONE = 65536, MOSTEDGES = 24576, MOSTRAMPS = 2048 };
+enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define COPY_WAY 5.f                    /* pixels that an outline moves from one of its copies to the next */
 #define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next */
-enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, MOSTLOOKS = 8, MOSTTURNED = 2048 };
+enum { MOSTCOPIES = 16, MOSTCORNERS = 1024, MOSTLOOKS = 8, MOSTTURNED = 1024 };
 
 /* A shape along a line: each ramp adds h from x0 to x1, and the sum is how much it covers there, of ONE */
 typedef struct { int x0, x1, h; } Ramp;
@@ -40,6 +40,7 @@ static void add_ramp(float a, float b, int h)
 	const int m = (int)((a + b) * (PIXEL / 2)); int half = (int)(__builtin_fabsf(b - a) * (PIXEL / 2));
 	if (half < PIXEL / 2) half = PIXEL / 2;
 	if (nramps == MOSTRAMPS || !h) return;
+	COUNT(C_RAMPS, 1);
 	r->x0 = m - half; r->x1 = m + half; r->h = h; nramps++;
 }
 /* An upright square on its way from p to q: this row is in it from one moment to another, and meanwhile its sides move on */
@@ -175,6 +176,7 @@ static void lay(const Cover *s, int m, int grey, int adds)
 		if (c == ONE && s[k + 1].c == ONE && !adds) continue;
 		for (; line[j + 1].x < s[k + 1].x; j++) PUT(line[j + 1].x, line[j + 1].v, c == s[k + 1].c ? c : c + (int)((float)(s[k + 1].c - c) * (float)(line[j + 1].x - x) / (float)(s[k + 1].x - x)));
 	}
+	COUNT(C_LAYS, 1); COUNT(C_POINTS, o - made); COUNT(C_MOVED, nline - j - 1);
 	/* made takes the place of the points i + 1 to j */
 	n = o - made; k = n - (j - i);
 	if (nline + k > MOSTPOINTS) return;
@@ -286,6 +288,7 @@ void lines_draw(const Shown *const *s, int n, void (*band)(const Point *p, int y
 		for (y = t->moves; y < t->end; y++) mark[y] = 1;
 		mark[t->still] = mark[t->end] = 1;
 	}
+	COUNT(C_EDGES, nedges); COUNT(C_LOOKS, nlooks);
 	for (y = 0; y < H; y = i) {
 		for (i = first_edge[y]; i >= 0; i = j) { Track *const t = track + edge[i].owner; j = edge[i].next; edge[i].next = t->edges; t->edges = i; }
 		for (i = first_shape[y]; i >= 0; i = track[i].next) { for (j = nactive++; j && active[j - 1] > i; j--) active[j] = active[j - 1]; active[j] = i; }
@@ -310,7 +313,7 @@ void lines_draw(const Shown *const *s, int n, void (*band)(const Point *p, int y
 			}
 			lay(c, m, (a->colour >> 8 & 255) << 8, a->flags & ADDS);
 		}
-		nactive = j;
+		nactive = j; COUNT(C_ROWS, 1);
 		for (i = y + 1; !mark[i]; i++) ;
 		band(line, y, i - y);
 	}

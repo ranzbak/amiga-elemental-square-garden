@@ -7,6 +7,9 @@
 
 static Shown all[MOSTSHOWN];
 const Shown *shown = all;
+#ifdef HOST
+int counts[COUNTS];
+#endif
 const u8 *film;
 int film_pictures;
 static const u8 *uses, *shapes, *starts;
@@ -148,6 +151,7 @@ int shapes_at(float time)
 		if (shape_hides(to)) shown = to;
 		to++;
 	}
+	COUNT(C_SHAPES, nactive);
 	return to - shown;
 }
 

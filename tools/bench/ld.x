@@ -5,5 +5,6 @@ SECTIONS {                                      /* the bench's registers are at 
   .data : { *(.rodata*) *(.data*) }
   . = 0x40000;
   .bss (NOLOAD) : { *(.bss*) *(COMMON) }
+  ASSERT(. <= 0x200000, "it would lie over squares.dat")
   /DISCARD/ : { *(.comment) *(.note*) }
 }

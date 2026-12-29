@@ -41,3 +41,11 @@ int shapes_at(float time);              /* what is there at this time, in 1/60 s
 int shape_hides(const Shown *s);        /* nothing under it can be seen */
 /* An outline that is white and upright: its size when it is first, in pixels, and for how many pictures it is there in that size; and the longest ways across and down while the shutter is open */
 int shape_moves(int number, float *w, float *h, float *dx, float *dy);
+
+#ifdef HOST                             /* what a picture asks of the CPU: tools/costs.py makes clocks of it */
+enum { C_ROWS, C_LAYS, C_RAMPS, C_POINTS, C_MOVED, C_SPANS, C_EDGES, C_LOOKS, C_SHAPES, C_AREAS, COUNTS };
+extern int counts[COUNTS];
+#define COUNT(what, n) (counts[what] += (n))
+#else
+#define COUNT(what, n) ((void)0)
+#endif

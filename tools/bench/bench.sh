@@ -1,13 +1,13 @@
 #!/bin/bash
 # bench.sh 600,2915 : the CPU's part of these pictures, simulated on an AP68080 in RTL, clocks for each beside what the PC says they should give. Half a minute to some minutes a picture.
 # Needs build/sim.path, the simulator's path (Masagin's tools/bench/bench.mk makes one). ACK: clocks before the first beat of the memory (28, as on the board).
-# PROFILE=1: where the clocks go, instead; FUNCS: functions to show line by line.
+# PROFILE=1: where the clocks go, instead, warm; FUNCS: functions to show line by line.
 set -e -o pipefail
 cd "$(dirname "$0")/../.."
 T=$(ls -d ~/.vscode/extensions/bartmanabyss.amiga-debug-*/bin/linux/opt/bin | tail -1)/m68k-amiga-elf-
 sim=$(cat build/sim.path) b=build/bench dat=build/squares.dat
 mkdir -p $b; export TMPDIR=$PWD/$b; d=$(mktemp -d); trap 'rm -r "$d"' EXIT
-size="-DDATSIZE=$(stat -c %s $dat)"
+size="-DDATSIZE=$(stat -c %s $dat) -DONLY_WARM=${PROFILE:+1}+0"
 gcc -O2 -DHOST -fno-math-errno "-DTIMES=$1" $size -Wno-parentheses tools/bench/main.c src/shapes.c src/lines.c tools/honig/model.c -lm -o "$d/host"
 "$d/host" $dat > "$d/names"
 { echo "static const short known[][5] = {"; "$d/host" known $dat; echo "};"; } > "$d/known.h"
