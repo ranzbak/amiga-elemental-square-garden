@@ -9,6 +9,11 @@ The film on a Picasso96 screen, 640x360 in 16 bits: the 3D engine if it is there
 - Keys: **F1** shows the pictures a second or hides them, **Esc** and **F10** end the film (Paul).
 - Arguments: `STATS` (at the end: pictures a second, and where the time went), `FROM seconds` (where to begin), `TIME seconds` (how long). As in Masagin; Ink has `TIME`, too.
 - The same keys and arguments on AGA (E06).
+- When it starts, and in the text that goes with the program, it says who made the film, and that they had no part in the port (Paul):
+
+      Elemental Square Garden, a film by 1/2-bit Cheese (2008)
+      graphics: maxon, music: D Fast; not for commercial use
+      Amiga port by Kloot (2026), made without the original authors and not endorsed by them
 
 ## Notes
 - With Picasso96 on the board `ChangeScreenBuffer()` waits for nothing, and a flip shows from the next frame on. So three buffers alone are not enough: wait until 20 ms after the flip before the last one, as `off_screen()` in `../masagin-honig/src/amiga.c`.
