@@ -6,7 +6,7 @@ enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next, */
 #define FAINT .15f                      /* of its way: a shape that is smaller is left out if there are more shapes than FEW */
 #define THIN .4f                        /* or this much of its shorter side, for else there are stripes; but not if there are more shapes than FEW: the time is worth more for rows then */
-enum { MOSTCOPIES = 6, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, SLIGHT = ONE / 256, FEW = 64, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
+enum { MOSTCOPIES = 3, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, SLIGHT = ONE / 256, FEW = 64, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
 
 /* A shape along a line: each ramp adds h from x0 to x1, and the sum is how much it covers there, of ONE */
 typedef struct { int x0, x1, h; } Ramp;
@@ -268,11 +268,26 @@ static void add_edges(const Shown *s, int owner, const Place *p, const Place *q,
 	const float a = (p->a + way.a * f) * k, b = (p->b + way.b * f) * k, c = (p->c + way.c * f) * k, d = (p->d + way.d * f) * k;
 	const int h = (int)((a * d - b * c < 0 ? -share : share) * by), spread = fine(far * by + 2);
 	static Corner corner[MOSTCORNERS + 1];
+	const float ways = copies - 1, x_way = way.x * FINE * by * ways, y_way = way.y * FINE * by * ways, a_way = way.a * g * ways, b_way = way.b * g * ways, c_way = way.c * g * ways, d_way = way.d * g * ways;
 	int m, i, copy;
-	for (m = 0; m < contours; m++) {
+	for (m = 0; m < contours; points += 4 * u2(counts + 2 * m), m++) {
 		const int n = u2(counts + 2 * m);
-		int left = RIGHTMOST, right = -RIGHTMOST, top = RIGHTMOST, bottom = -RIGHTMOST, area = 0; Corner at, *kept = corner, *e;
+		int u0 = 32767, u1 = -32768, v0 = 32767, v1 = -32768; float x0, x1, y0, y1, x2, x3, y2, y3;
+		int area = 0; Corner at, *kept = corner, *e;
 		if (n > MOSTCORNERS) return;
+		/* the box around it, where the first copy and the last one are: beside the picture both of its sides are, too */
+		for (i = 0; i < n; i++) {
+			const int u = (s16)u2(points + 4 * i), v = (s16)u2(points + 4 * i + 2);
+			if (u < u0) u0 = u;
+			if (u > u1) u1 = u;
+			if (v < v0) v0 = v;
+			if (v > v1) v1 = v;
+		}
+		x0 = x + least(a * u0, a * u1) + least(c * v0, c * v1); x1 = x + most(a * u0, a * u1) + most(c * v0, c * v1);
+		y0 = y + least(b * u0, b * u1) + least(d * v0, d * v1); y1 = y + most(b * u0, b * u1) + most(d * v0, d * v1);
+		x2 = x_way + least(a_way * u0, a_way * u1) + least(c_way * v0, c_way * v1); x3 = x_way + most(a_way * u0, a_way * u1) + most(c_way * v0, c_way * v1);
+		y2 = y_way + least(b_way * u0, b_way * u1) + least(d_way * v0, d_way * v1); y3 = y_way + most(b_way * u0, b_way * u1) + most(d_way * v0, d_way * v1);
+		if (x1 + most(x3, 0) < -spread || x0 + least(x2, 0) > W * FINE + spread || y1 + most(y3, 0) <= -spread || y0 + least(y2, 0) >= H * FINE + spread) continue;
 		/* points that are not seen at this size are left out: the area that goes with them is that of an arc over the line, and that may be 1/16 pixel high */
 		for (i = 0; i <= n; i++) {
 			const u8 *const w = points + 4 * (i == n ? 0 : i);
@@ -285,16 +300,7 @@ static void add_edges(const Shown *s, int owner, const Place *p, const Place *q,
 			at.x = X; at.y = Y;
 			if (moves) { at.mx = (int)(way.x * FINE * by + (way.a * u + way.c * v) * g); at.my = (int)(way.y * FINE * by + (way.b * u + way.d * v) * g); } else at.mx = at.my = 0;
 			if (!i) *kept = at;
-			for (copy = 0; copy < 1 + moves; copy++) {      /* where the first copy and the last one are */
-				const int X_ = X + (copies - 1) * copy * at.mx, Y_ = Y + (copies - 1) * copy * at.my;
-				if (X_ < left) left = X_;
-				if (X_ > right) right = X_;
-				if (Y_ < top) top = Y_;
-				if (Y_ > bottom) bottom = Y_;
-			}
 		}
-		points += 4 * n;
-		if (right < -spread || left > W * FINE + spread || bottom <= -spread || top >= H * FINE + spread) continue;              /* beside the picture both of its sides are, too */
 		*++kept = *corner;
 		for (copy = 0; copy < copies; copy++) for (e = corner; e != kept; e++) {
 			const Corner *a = e, *b = e + 1; int share_ = -h, high, first; Edge *const t = edge + nedges;
