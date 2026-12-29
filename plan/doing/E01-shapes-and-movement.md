@@ -36,4 +36,6 @@ Found on the way:
 
 Measured from the film, not decoded: Ripple's formula (its settings are read), the backwards composition's two pictures, the shutter times' meaning, and all of the cheese from picture 4531 on, which is in no project file.
 
-Not checked: the red flashes and the photos were compared in brightness only, not in colour. Nobody has looked at the whole side by side film yet.
+`make check` compares brightness. Colour was compared once by hand at 320x180: mean difference per channel 1.0 (red), 0.9, 1.0 of 255 over the film, 4.2, 2.8, 3.6 in the photos; the pictures with red flashes are right.
+
+Not checked: nobody has looked at the whole side by side film yet.
