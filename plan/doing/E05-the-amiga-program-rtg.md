@@ -31,3 +31,13 @@ The film on a Picasso96 screen, 640x360 in 16 bits: the 3D engine if it is there
   - A held F1 must not switch to and fro: ignore `IEQUALIFIER_REPEAT`. Ctrl-C and a mouse button end the film, too; a button that was down at the start does not count.
   - `STATS`: the E clock, not ticks of 50 Hz. For each scene the slowest picture beside the mean, and a line of its own for waiting for the engine.
   - Without the OS: hold the keyboard's handshake for 3 raster lines, not a counted loop; hand back the CIA bits that are not ours with `SetICR()` at the end.
+
+### The program (branch `amiga`, 2026-12-30)
+- `src/amiga.c`, from Masagin d856c33 without AGA, the CPU's way and the copies. How to build and run it: README.
+- **50 Hz:** nothing to choose. Every mode in the settings of the board's own driver has 50 frames a second (49.99 to 50.10 by `amiga_sw/rtg/Picasso96Settings.txt` in MinimigAGA_TC64), and Picasso96's tags cannot ask for a rate. A mode that somebody made himself can be another; `STATS` says how many frames the raster has.
+- **The pace** (from the Gravity session, checked in `rtl/rtg/rtg_crtc.v` and `minimig.card.asm`): the word at `$B80160` reads `$C7xx` if the card has a raster of its own, bit 0 is its vertical blank. The program measures 8 frames before the sound starts and allows one flip a frame: it sleeps up to a millisecond before the blank and then looks for it. Without that raster, or if it is quicker than 51 Hz, 50 a second by the E clock.
+- **Never `ReadEClock()` in a loop** (found on the board by Masagin): it keeps the interrupts off, and AHI's calls stopped for good. All waits sleep in timer.device. If AHI does not call for 0.5 s the E clock goes on alone, and `STATS` says at which second.
+- The picture is worked out for the second that sounds when it is begun. It is seen after it is drawn, and from the next frame on: 20 to 40 ms late at 50 a second. Not made up for.
+- `STATS` lets the sound begin twice: what it takes of the processor is measured first.
+- Checked in FS-UAE (says nothing about speed): the whole film with a Toccata and parts with Paula; pictures looked at and compared with the film's; Esc; no memory lost from run to run; messages without the engine (68040), with too little memory, with a wrong `FROM`; AHI falling silent, a raster and a raster that stands still, each made up in a test build.
+- Not checked: F1 and F10, for FS-UAE does not pass on that a function key goes down from `run.py` (what F1 does was tested with another key); mouse button, Ctrl-C, start from the icon; the real raster; anything about speed.
