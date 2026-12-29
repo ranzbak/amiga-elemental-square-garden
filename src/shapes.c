@@ -34,18 +34,25 @@ int shapes_open(const void *dat, u32 size)
 
 static void go_to(int picture)
 {
-	int i, n;
+	int i, j, n;
 	if (picture < was) none();
 	was = picture;
 	for (i = 0; i < nactive && active[i].end > picture; i++) ;
 	for (n = i; i < nactive; i++) if (active[i].end > picture) active[n++] = active[i]; else unused[--free_] = active[i].slot;
-	for (; next < nuses; next++) {
-		const int use = u2(starts + 2 * next); const u8 *const u = uses + 20 * use;
-		if ((int)u2(u + 8) > picture) break;
-		if ((int)(u2(u + 8) + u2(u + 10)) <= picture || n == MOSTSHOWN) continue;
-		for (i = n++; i && active[i - 1].use > use; i--) active[i] = active[i - 1];
-		active[i].use = use; active[i].end = u2(u + 8) + u2(u + 10); active[i].slot = unused[free_++];
-		nodes[active[i].slot] = film + u4(u + 12); slot[active[i].slot].s.until = 0;
+#define USE(k) (uses + 20 * u2(starts + 2 * (k)))
+	while (next < nuses && (int)u2(USE(next) + 8) <= picture) {
+		/* those that begin in one picture are in drawing order: from the last one on they and the ones that are there go to their places */
+		const int start = u2(USE(next) + 8), first = next; int added = 0;
+		for (; next < nuses && (int)u2(USE(next) + 8) == start; next++) added += start + (int)u2(USE(next) + 10) > picture;
+		if (n + added > MOSTSHOWN) continue;
+		for (i = n - 1, n += added, j = next; j-- > first; ) {
+			const int use = u2(starts + 2 * j), end = start + u2(USE(j) + 10);
+			if (end <= picture) continue;
+			for (; i >= 0 && active[i].use > use; i--) active[i + added] = active[i];
+			added--;
+			active[i + 1 + added].use = use; active[i + 1 + added].end = end; active[i + 1 + added].slot = unused[free_++];
+			nodes[active[i + 1 + added].slot] = film + u4(USE(j) + 12); slot[active[i + 1 + added].slot].s.until = 0;
+		}
 	}
 	nactive = n;
 }
