@@ -72,6 +72,33 @@ void shapes_calm(void)
 	was = -1; none();
 }
 
+/* The film begins with "60 FPS version" (shape 2 is the 60), and ours has 50: the 60 is crossed out, and a 50 is written beside it with a thick pen. A stroke is a turned square */
+enum { SIXTY = 2, STROKES = 24 };
+static Shown stroke[STROKES]; static Place stroke_at[STROKES]; static int nstrokes;
+static void pen(float x, float y, float to_x, float to_y, float wide, u32 colour)
+{
+	const float dx = to_x - x, dy = to_y - y, by = wide / __builtin_sqrtf(dx * dx + dy * dy), a = dx * by, b = dy * by;      /* a, b: as long as the pen is wide */
+	Place *const p = stroke_at + nstrokes; Shown *const s = stroke + nstrokes++;
+	p->a = dx + a * .3f; p->b = dy + b * .3f; p->c = -b; p->d = a; p->x = x - a * .15f + b * .5f; p->y = y - b * .15f - a * .5f;
+	s->at = p; s->colour = colour; s->fade = s->bend = 1; s->places = 1; s->flags = OPAQUE | TURNS; s->seen = 1;
+	s->x0 = p->x + least(p->a, 0) + least(p->c, 0); s->x1 = p->x + most(p->a, 0) + most(p->c, 0); s->y0 = p->y + least(p->b, 0) + least(p->d, 0); s->y1 = p->y + most(p->b, 0) + most(p->d, 0);
+}
+void shapes_fifty(void)
+{
+	static const u8 five[][2] = { { 54, 0 }, { 14, 2 }, { 8, 6 }, { 5, 38 }, { 10, 40 }, { 22, 35 }, { 40, 37 }, { 51, 49 }, { 51, 66 }, { 41, 80 }, { 22, 86 }, { 0, 78 } },
+		zero[][2] = { { 104, 0 }, { 89, 7 }, { 80, 25 }, { 78, 46 }, { 83, 68 }, { 95, 82 }, { 111, 84 }, { 124, 72 }, { 130, 50 }, { 128, 26 }, { 119, 8 }, { 104, 0 } };
+	const u8 (*const digit[2])[2] = { five, zero }; static const int points[2] = { sizeof five / 2, sizeof zero / 2 };
+	int i, k;
+	_Static_assert(2 + sizeof five / 2 - 1 + sizeof zero / 2 - 1 == STROKES, "STROKES");
+	nstrokes = 0;
+	pen(196, 128, 452, 70, 30, 0); pen(190, 129.4f, 458, 68.6f, 14, 0xffffff);
+	for (k = 0; k < 2; k++) for (i = 1; i < points[k]; i++) {
+		const u8 *const p = digit[k][i - 1], *const q = digit[k][i];
+#define PAPER(p) 470 + .98f * (p)[0] + .17f * (p)[1], 62 - .17f * (p)[0] + .98f * (p)[1]
+		pen(PAPER(p), PAPER(q), 19, 0xffffff);
+	}
+}
+
 INLINE float distance(float a, float b) { return __builtin_fabsf(a - b); }
 /* the furthest that a corner is from the other's */
 static float far_(const Place *p, const Place *q)
@@ -215,6 +242,7 @@ int shapes_at(float time)
 		}
 		if (a->s.seen == 2) shown = list + n;
 		if (a->s.seen) list[n++] = &a->s;
+		if (a->s.number == SIXTY && n + nstrokes <= MOSTSHOWN) { int j; for (j = 0; j < nstrokes; j++) list[n++] = stroke + j; }
 	}
 	COUNT(C_SHAPES, nactive);
 	return uncovered(n);

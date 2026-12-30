@@ -49,6 +49,8 @@ On an OpenAARS with a 68080 and its 3D engine, Picasso96 with a 640x480 mode of 
 
 **Warning: the film has flashing pictures, and most of all with `STROBE`. They can cause seizures in people with photosensitive epilepsy.**
 
+The film's title says "60 FPS version". This one shows 50 a second at most, so its 60 is crossed out for a 50.
+
 F1 shows or hides the pictures a second; Esc, F10, Ctrl-C or a mouse button end the film.
 
 In the emulator (FS-UAE with the 68080 and the 3D engine; its speed says nothing), from its folder:

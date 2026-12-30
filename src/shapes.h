@@ -39,6 +39,7 @@ extern const u8 *film;                  /* squares.dat */
 extern int film_pictures;
 int shapes_open(const void *dat, u32 size);     /* 0: this is not the file */
 void shapes_calm(void);                 /* after that, without the film's strobes: changes the file in memory */
+void shapes_fifty(void);                /* after that the 60 of "60 FPS version" is crossed out, and 50 is written beside it */
 int shapes_at(float time);              /* what is there at this time, in 1/60 s: gives how many in shown */
 int shape_hides(const Shown *s);        /* nothing under it can be seen */
 int shape_covers(const Shown *s, const Shown *under);        /* nor anything of that one */

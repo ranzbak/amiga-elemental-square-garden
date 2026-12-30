@@ -75,7 +75,7 @@ build/machine_test: tests/machine_test.c src/machine.h src/adpcm.h | build
 test: build/machine_test build/garden.snd build/garden.pcm build/Garden build/play build/play_san build/squares.dat
 	build/machine_test build/garden.snd build/garden.pcm
 	nice -n 19 build/play_san build/squares.dat 0 119 39.7 costs > /dev/null
-	$(PYTHON) tests/test_calm.py build/play build/squares.dat
+	$(PYTHON) tests/test_changes.py build/play build/squares.dat
 
 build:
 	mkdir -p $@
