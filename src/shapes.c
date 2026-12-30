@@ -7,6 +7,7 @@
 
 static const Shown *list[MOSTSHOWN];
 const Shown *const *shown = list;
+int shown_bent, shown_others;
 #ifdef HOST
 int counts[COUNTS];
 #endif
@@ -122,18 +123,24 @@ int shape_covers(const Shown *s, const Shown *under)
 	return 1;
 }
 /* gives if it can be seen, and 2 if it hides all */
-static int show(Shown *s, Place *at, Place *one, const u8 *use, const u8 *node, float time)
+static int show(Shown *s, Place *at, Place *one, const u8 *use, const u8 *node, float time, int picture)
 {
+	enum { SLOW = 1 << 12 };                /* 1/32 pixel of ours, in the file's units: what goes less than that takes steps, with a look at it for each */
 	const int flags = u2(use + 2), places = flags & BENT ? 3 : flags & BLUR ? 2 : 1, values = flags & TURNS ? 6 : 4, all = places * values + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0);
 	const u8 *const after = node + 4 + 4 * all;
-	const float f = u2(node + 2) ? (time - u2(node)) / u2(node + 2) : 0;
-	float v[20], *p = v;
-	int i, j, moves = 0;
+	const int start = u2(node), pictures = u2(node + 2), end = pictures ? start + pictures : 0xffff;
+	float v[20], *p = v, f;
+	int i, j, most_ = 0, step;
 	s->number = u2(use); s->at = at; s->flags = flags; s->colour = u4(use + 4);
-	s->until = u2(node + 2) ? u2(node) + u2(node + 2) : 0xffff;
+	s->until = end;
 	node += 4;
-	if (u2(node - 2)) for (i = 0; i < all; i++) { const int a = u4(node + 4 * i), b = u4(after + 4 + 4 * i); moves |= a ^ b; v[i] = rounded(a) + rounded(b - a) * f; }
-	else for (i = 0; i < all; i++) v[i] = rounded(u4(node + 4 * i));
+	if (pictures) for (i = 0; i < all; i++) { const int way = u4(after + 4 + 4 * i) - u4(node + 4 * i), long_ = (way < 0 ? -way : way) * (i < places * values ? 1 : 16); if (long_ > most_) most_ = long_; }
+	if (most_) {
+		step = most_ < SLOW * pictures / 2 ? SLOW * pictures / most_ : 0;
+		if (step) { const int from = start + (picture - start) / step * step; if (from + step < end) s->until = from + step; time = (from + s->until) * .5f; } else s->until = 0;
+		f = (time - start) / pictures;
+		for (i = 0; i < all; i++) { const int a = u4(node + 4 * i); v[i] = rounded(a) + rounded((int)u4(after + 4 + 4 * i) - a) * f; }
+	} else for (i = 0; i < all; i++) v[i] = rounded(u4(node + 4 * i));
 	s->upright = flags & BITMAP || !s->number;
 	for (i = 0; i < places; i++) {
 		Place *const q = at + i;
@@ -153,7 +160,6 @@ static int show(Shown *s, Place *at, Place *one, const u8 *use, const u8 *node, 
 		s->places = 1;
 	}
 	if (s->upright && !(flags & UPRIGHT)) s->upright = stand_up(at, s->places);
-	if (moves) s->until = 0;
 	if (s->places == 1) { *one = *at; s->at = one; }
 	s->x0 = s->y0 = 1e9f; s->x1 = s->y1 = -1e9f;
 	for (i = 0; i < s->places; i++) {
@@ -168,41 +174,39 @@ static int show(Shown *s, Place *at, Place *one, const u8 *use, const u8 *node, 
 	if (shape_hides(s)) return 2;
 	return s->x1 > 0 && s->x0 < W && s->y1 > 0 && s->y0 < H && s->x1 - s->x0 > .01f && s->y1 - s->y0 > .01f && s->fade > .002f;
 }
-/* Leaves out what lies under one large square that stands still, with a pixel to spare for the soft edges: this can be most of the hundreds that there are. Gives how many stay */
-static int uncovered(int n)
-{
-	enum { LARGE = 40, MOST = 8 };
-	struct { float x0, x1, y0, y1; } over[MOST]; int nover = 0, i = n, k; const int first = shown - list, end = n;
-	while (i-- > first) {
-		const Shown *const s = list[i];
-		for (k = 0; k < nover && !(s->x0 >= over[k].x0 && s->x1 <= over[k].x1 && s->y0 >= over[k].y0 && s->y1 <= over[k].y1); k++) ;
-		if (k < nover) continue;
-		list[--n] = s;
-		if (s->number || !s->upright || s->places > 1 || s->fade < 1 || s->flags & ADDS || s->x1 - s->x0 < LARGE || s->y1 - s->y0 < LARGE || nover == MOST) continue;
-		over[nover].x0 = s->x0 <= 0 ? -1e9f : s->x0 + 1; over[nover].x1 = s->x1 >= W ? 1e9f : s->x1 - 1; over[nover].y0 = s->y0 <= 0 ? -1e9f : s->y0 + 1; over[nover].y1 = s->y1 >= H ? 1e9f : s->y1 - 1; nover++;
-	}
-	shown = list + n; COUNT(C_SHOWN, end - n);
-	return end - n;
-}
+/* From the last one down. Nothing under one that hides all is shown, but it is kept up to date, for else all of it comes at once when that one goes. And what lies under one of the largest squares is left out, with a pixel to spare for the soft edges: this can be most of the hundreds
+   that there are */
 int shapes_at(float time)
 {
+	enum { LARGE = 40, MOST = 8 };
+	struct { float x0, x1, y0, y1, area; } over[MOST]; int nover = 0, hidden = 0, i, j, n = MOSTSHOWN;
 	const int picture = time < 0 ? 0 : time < film_pictures ? (int)time : film_pictures - 1;
-	int i, n = 0;
 	if (picture != was) go_to(picture);
-	shown = list;
-	for (i = 0; i < nactive; i++) {
-		const int k = active[i].slot; Slot *const a = slot + k;
-		if (a->s.until <= picture) {
+	shown_bent = shown_others = 0;
+	for (i = nactive; i--; ) {
+		const int k = active[i].slot; Slot *const a = slot + k; const Shown *const s = &a->s; float x0, x1, y0, y1, area; int m;
+		if (s->until <= picture) {
 			const u8 *const use = uses + 20 * active[i].use, *node = nodes[k];
 			const int flags = u2(use + 2), size = 4 + 4 * ((flags & BENT ? 3 : flags & BLUR ? 2 : 1) * (flags & TURNS ? 6 : 4) + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0));
 			while (u2(node + 2) && (int)(u2(node) + u2(node + 2)) <= picture) node += size;
-			nodes[k] = node; a->s.seen = show(&a->s, ways[k], &a->at, use, node, time);
+			nodes[k] = node; a->s.seen = show(&a->s, ways[k], &a->at, use, node, time, picture);
 		}
-		if (a->s.seen == 2) shown = list + n;
-		if (a->s.seen) list[n++] = &a->s;
+		if (!s->seen || hidden) continue;
+		for (j = 0; j < nover && !(s->x0 >= over[j].x0 && s->x1 <= over[j].x1 && s->y0 >= over[j].y0 && s->y1 <= over[j].y1); j++) ;
+		if (j < nover) continue;
+		list[--n] = s; shown_bent += s->places == 3; shown_others += s->number || (s->colour >> 8 ^ s->colour) & 0xffff || s->fade < 1 && s->x1 - s->x0 >= W;
+		if (s->seen == 2) { hidden = 1; continue; }
+		if (s->number || !s->upright || s->fade < 1 || s->flags & ADDS || s->x1 - s->x0 < LARGE || s->y1 - s->y0 < LARGE) continue;
+		x0 = s->at[0].x; y0 = s->at[0].y; x1 = x0 + s->at[0].a; y1 = y0 + s->at[0].d;
+		for (j = 1; j < s->places; j++) { const Place *const p = s->at + j; x0 = most(x0, p->x); y0 = most(y0, p->y); x1 = least(x1, p->x + p->a); y1 = least(y1, p->y + p->d); }
+		if (x1 - x0 < LARGE || y1 - y0 < LARGE) continue;
+		area = (least(x1, W) - most(x0, 0)) * (least(y1, H) - most(y0, 0));
+		if (nover < MOST) m = nover++; else { for (m = 0, j = 1; j < MOST; j++) if (over[j].area < over[m].area) m = j; if (over[m].area >= area) continue; }
+		over[m].x0 = x0 <= 0 ? -1e9f : x0 + 1; over[m].x1 = x1 >= W ? 1e9f : x1 - 1; over[m].y0 = y0 <= 0 ? -1e9f : y0 + 1; over[m].y1 = y1 >= H ? 1e9f : y1 - 1; over[m].area = area;
 	}
-	COUNT(C_SHAPES, nactive);
-	return uncovered(n);
+	COUNT(C_SHAPES, nactive); COUNT(C_SHOWN, MOSTSHOWN - n);
+	shown = list + n;
+	return MOSTSHOWN - n;
 }
 
 Moves shape_moves(int number)

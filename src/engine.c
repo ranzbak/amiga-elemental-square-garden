@@ -256,10 +256,10 @@ void engine_picture(float time, u32 at, int pitch)
 {
 	static const Shown *list[MOSTSHOWN]; static struct { const Shown *s; float share, zero; int way; } over[MOSTSHOWN];     /* what is all over the picture makes zero of black, and share more than that of white */
 	const int n = shapes_at(time), bare = n && shape_hides(*shown) && ((*shown)->flags & BITMAP || !grey(*shown));
-	int i, j, nlist = 0, nover = 0;
+	int i, j, nlist = shown_others ? 0 : n, nover = 0, black = ROUND << 8, bright = WHITE << 8;
 	at_ = at; pitch_ = pitch; nspans = nbands = nareas = 0;
-	for (i = 0; i < n; i++) {
-		const Shown *const s = shown[i]; const int picture = s->flags & BITMAP, way = as_texture(i, n), is_over = !grey(s) || picture || way;
+	for (i = nlist; i < n; i++) {
+		const Shown *const s = shown[i]; const int picture = s->flags & BITMAP, way = OUTLINED(s) ? as_texture(i, n) : 0, is_over = !grey(s) || picture || way;
 		if (picture ? s->fade < 1 : !is_over && !(s->flags & ADDS) && s->fade < 1 && all_over(s)) {              /* what is there fades by as much */
 			for (j = 0; j < nover; j++) { over[j].share *= 1 - s->fade; over[j].zero *= 1 - s->fade; if (!picture && s->colour) over[j].zero += s->fade * (s->colour & 255) / 255; }
 			if (picture && !bare) list[nlist++] = s;
@@ -267,7 +267,12 @@ void engine_picture(float time, u32 at, int pitch)
 		if (is_over) { over[nover].s = s; over[nover].share = s->fade; over[nover].zero = 0; over[nover++].way = way; } else list[nlist++] = s;
 	}
 	for (i = 0; i < W / COLUMN; i++) open_[i] = 0;
-	if (!bare) lines_draw(list, nlist, ROUND << 8, WHITE << 8, to_spans);
+	/* what is over all of the lines at last only changes their greys */
+	for (; shown_others && nlist && all_over(list[nlist - 1]) && list[nlist - 1]->fade < 1 && !(list[nlist - 1]->flags & ADDS); nlist--) {
+		const Shown *const s = list[nlist - 1]; const float to = (ROUND << 8) + (s->colour & 255) * ((WHITE - ROUND << 8) / 255.f);
+		black += (int)((to - black) * s->fade); bright += (int)((to - bright) * s->fade);
+	}
+	if (!bare) lines_draw(shown_others ? list : shown, nlist, black, bright, to_spans);
 	for (i = 0; i < W / COLUMN; i++) if (open_[i]) open_[i]->rows = H - (open_[i]->at >> 5);
 	for (i = 0; i < nover; i++) {
 		const Shown *const s = over[i].s; const Texture *const t = texture + s->number; const int mode = s->fade < 1 || s->flags & ADDS ? MODE_ADD : 0; const float share = over[i].share;

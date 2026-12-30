@@ -34,6 +34,7 @@ typedef struct {
 #define SHAPE(s) (film + u4(film + 20) + 8 * (s)->number)
 #define OUTLINED(s) (s)->number
 extern const Shown *const *shown;       /* what can be seen, back to front */
+extern int shown_bent, shown_others;    /* how many of them have 3 places; are not just squares in a grey, or fade over all of the picture */
 
 extern const u8 *film;                  /* squares.dat */
 extern int film_pictures;
