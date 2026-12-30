@@ -83,9 +83,12 @@ build/garden.zip: build/Garden build/squares.dat build/seen.dat build/garden.snd
 	cp build/Garden build/squares.dat build/seen.dat build/garden.snd build/Garden.info src/ReadMe build/dist/Garden
 	cp build/Drawer.info build/dist/Garden.info
 	cd build/dist && nice -n 19 zip -qrX ../garden.zip Garden Garden.info
+build/corner_test: tests/corner_test.c src/lines.c src/lines.h src/shapes.h | build
+	gcc -g -O2 -DHOST -fno-math-errno -Wall -Wextra -Wno-parentheses -o $@ tests/corner_test.c src/lines.c -lm
 build/machine_test: tests/machine_test.c src/machine.h src/adpcm.h | build
 	gcc -g -O1 -fsanitize=address,undefined -fno-sanitize-recover -Wall -Wextra $< -lm -o $@
-test: build/machine_test build/garden.snd build/garden.pcm build/Garden build/play build/play_san build/film.dat
+test: build/corner_test build/machine_test build/garden.snd build/garden.pcm build/Garden build/play build/play_san build/film.dat
+	build/corner_test
 	build/machine_test build/garden.snd build/garden.pcm
 	nice -n 19 build/play_san build/film.dat 0 119 39.7 costs > /dev/null
 	$(PYTHON) tests/test_changes.py build/play build/film.dat
@@ -103,7 +106,8 @@ engine: build/play build/film.dat
 build/play_san: tools/play.c $(PLAY) $(wildcard src/*.h tools/honig/*.h) | build
 	gcc -g -O1 -fsanitize=address,undefined -fno-sanitize=shift -fno-sanitize-recover -DHOST -fno-math-errno -w -o $@ tools/play.c $(PLAY) -lm
 
-check: build/film build/film.dat build/play build/play_exact build/play_san build/render68k.elf build/engine.so
+check: build/corner_test build/film build/film.dat build/play build/play_exact build/play_san build/render68k.elf build/engine.so
+	build/corner_test
 	$(PYTHON) tests/test_motion.py
 	$(PYTHON) tests/test_times.py build/play build/film.dat
 	$(PYTHON) tests/test_seen.py build/play_exact build/squares.dat build/film.dat

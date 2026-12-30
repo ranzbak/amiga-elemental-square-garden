@@ -34,6 +34,7 @@ typedef struct {
 
 static Track track[MOSTSHOWN];
 static Edge edge[MOSTEDGES];
+static struct { int lo, hi; } ends[MOSTEDGES];          /* no further than that when made wider: a nearly flat edge would go on past its corners */
 static Look look[MOSTTURNED];
 static int nlooks, nedges; static s16 first_shape[2][H + 1], first_edge[H + 1];            /* the shapes that begin in a row, from the last one down: those for which each is known at once, and the others */
 static u8 mark[H + 1];
@@ -48,6 +49,8 @@ static u32 dirty;                                       /* the columns that are 
 INLINE float mix(float a, float b, float f) { return a + (b - a) * f; }
 /* what is whole but for rounding is whole: nothing below it is looked at then */
 INLINE int whole(int c) { return c < 0 ? 0 : c > ONE - 256 ? ONE : c; }
+INLINE int lowest(int a, int b) { return a < b ? a : b; }
+INLINE int highest(int a, int b) { return a > b ? a : b; }
 INLINE int within(int y) { return y < 0 ? 0 : y > H ? H : y; }
 
 /* ------------------------------------------------------------------ what covers a row */
@@ -94,8 +97,9 @@ static void cross(Track *t, int y)
 		e->now = b;
 		if (before && b < edge[*before].now) { edge[*before].next = e->next; e->next = *before; *before = i; at = &edge[e->next].next; before = &e->next; }        /* they stay in order */
 		else { before = at; at = &e->next; }
-		half = (b > a ? b - a : a - b) >> 1; if (half < e->wide) half = e->wide;
+		half = (b > a ? b - a : a - b) >> 1;
 		a = a + b >> 1;
+		if (half < e->wide) { const int from = highest(a - e->wide, ends[i].lo), end = lowest(a + e->wide, ends[i].hi); a = from + end >> 1; half = end - from >> 1; }
 		if (a + half < -FINE) left += h; else if (a - half < (W + 1) * FINE) { add_ramp(a, half, h); sum += h; }
 	}
 	if (left > -SLIGHT && left < SLIGHT) left = 0;          /* it is only rounding, and the line would be another one from end to end */
@@ -137,7 +141,15 @@ static int turned(Look *l, int n, int y, int rows, Cover *to)
 			if (n == 1) add_ramp(middle, half, k ? -weight : weight);
 			else if (i) {
 				const int wide = half > half_was[k] ? half : half_was[k], way = middle > was[k] ? middle - was[k] : was[k] - middle;
-				add_ramp(middle + was[k] >> 1, way >= 2 * wide ? way >> 1 : wide, k ? -weight : weight);
+				/* a nearly flat side is long in this row at one of the looks, and at the other it may be just its corner: so much of the ramp is further out than both, and is a step beside it */
+				const int out = lowest(way >> 1, 2 * wide - half - half_was[k] - (way >> 1));
+				int centre = middle + was[k] >> 1, reach = way >= 2 * wide ? way >> 1 : wide, h = k ? -weight : weight;
+				if (out > FINE) {
+					const int side = middle > was[k] == half > half_was[k] ? -1 : 1, step = (int)((float)h * out / (2 * reach));
+					add_ramp(centre + side * (reach - out + FINE / 2), 0, step); h -= step;
+					centre -= side * (out >> 1); reach -= out >> 1;
+				}
+				add_ramp(centre, reach, h);
 				if (way < 2 * wide || way < FINE) right = left = 0; else if (middle > was[k]) left = 0; else right = 0;
 			}
 			was[k] = middle; half_was[k] = half; at[k][i] = middle / (FINE / PIXEL);
@@ -311,7 +323,11 @@ static void add_edges(const Shown *s, int owner, const Place *p, const Place *q,
 				t->by = high == FINE ? b->x - a->x : (int)((float)(b->x - a->x) / (float)(high < FINE / 64 ? FINE / 64 : high) * FINE);
 				if (a->y < 0) t->now -= (int)((float)a->y * (float)t->by * (1.f / FINE));
 				t->wide = 0;
-				if (moves) { const int w = a->mx + b->mx - (int)((float)t->by * (float)(a->my + b->my) * (1.f / FINE)); t->wide = (w < 0 ? -w : w) >> 2; }
+				if (moves) {
+					const int w = a->mx + b->mx - (int)((float)t->by * (float)(a->my + b->my) * (1.f / FINE)); t->wide = (w < 0 ? -w : w) >> 2;
+					ends[nedges].lo = lowest(a->x - (__builtin_abs(a->mx) >> 1), b->x - (__builtin_abs(b->mx) >> 1));
+					ends[nedges].hi = highest(a->x + (__builtin_abs(a->mx) >> 1), b->x + (__builtin_abs(b->mx) >> 1));
+				}
 				first = within(a->y >> 12); t->next = first_edge[first]; first_edge[first] = nedges++;
 			}
 			e->x += e->mx; e->y += e->my;           /* to the next copy */

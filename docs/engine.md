@@ -70,29 +70,29 @@ Millions of clocks (113.44 a second; 2.27 are 1/50 s, 5.67 are 1/20 s): half of 
 
 | part | pictures | engine | CPU | both | worst at | % within 1/50 s | the same, CPU x 1.22 | % within 1/20 s, CPU x 1.22 |
 |---|---|---|---|---|---|---|---|---|
-| logo, titles | 0-424 | 0.56 / 0.62 / 0.96 | 0.06 / 0.09 / 3.86 | 0.61 / 0.75 / 4.39 | 422 | 98.6 | 98.6 | 100.0 |
-| boxes | 425-1349 | 0.46 / 0.52 / 0.56 | 0.17 / 1.03 / 2.67 | 0.63 / 1.55 / 3.15 | 425 | 99.9 | 99.7 | 100.0 |
-| bowling ball | 1350-1882 | 0.47 / 0.61 / 0.63 | 0.96 / 1.83 / 2.59 | 1.42 / 2.40 / 3.17 | 1701 | 93.2 | 84.2 | 100.0 |
-| four squares | 1883-2190 | 0.44 / 0.54 / 1.23 | 0.04 / 1.28 / 3.08 | 0.51 / 1.82 / 4.11 | 2155 | 96.8 | 95.8 | 100.0 |
-| wave of squares | 2191-2255 | 0.50 / 0.54 / 0.57 | 1.08 / 1.66 / 1.72 | 1.59 / 2.16 / 2.22 | 2237 | 100.0 | 80.0 | 100.0 |
-| rolling boxes | 2256-2695 | 0.46 / 0.61 / 1.10 | 0.59 / 1.98 / 3.64 | 1.05 / 2.61 / 4.74 | 2665 | 93.4 | 91.8 | 100.0 |
-| city | 2696-3019 | 0.61 / 0.79 / 1.54 | 1.87 / 2.92 / 4.90 | 2.48 / 3.60 / 6.10 | 2875 | 40.7 | 26.9 | 98.8 |
-| big box | 3020-3441 | 0.41 / 0.51 / 0.52 | 0.27 / 2.08 / 2.18 | 0.69 / 2.57 / 2.70 | 3256 | 84.6 | 68.2 | 100.0 |
-| grid of squares | 3442-3571 | 0.63 / 0.80 / 0.80 | 0.27 / 0.47 / 0.47 | 0.90 / 1.27 / 1.27 | 3498 | 100.0 | 100.0 | 100.0 |
-| squares in squares | 3572-3758 | 0.53 / 0.61 / 0.61 | 0.20 / 2.35 / 2.35 | 0.73 / 2.95 / 2.95 | 3746 | 84.5 | 80.2 | 100.0 |
-| photos | 3759-3872 | 0.86 / 1.36 / 1.81 | 0.01 / 0.02 / 2.36 | 0.87 / 1.37 / 3.44 | 3760 | 97.4 | 97.4 | 100.0 |
-| corridor | 3873-3986 | 0.70 / 0.79 / 0.82 | 0.56 / 2.31 / 3.09 | 1.35 / 3.07 / 3.81 | 3883 | 76.3 | 66.7 | 100.0 |
-| texts | 3987-4530 | 0.54 / 1.09 / 1.35 | 0.01 / 1.49 / 3.83 | 0.58 / 2.01 / 4.29 | 4328 | 97.2 | 94.7 | 100.0 |
-| cheese | 4531-4744 | 0.42 / 1.51 / 1.51 | 0.02 / 0.08 / 0.08 | 0.45 / 1.59 / 1.59 | 4655 | 100.0 | 100.0 | 100.0 |
-| whole film | 0-4744 | 0.47 / 0.86 / 1.81 | 0.15 / 2.06 / 4.90 | 0.69 / 2.63 / 6.10 | 2875 | 91.3 | 86.7 | 99.9 |
+| logo, titles | 0-424 | 0.56 / 0.62 / 0.96 | 0.06 / 0.09 / 4.07 | 0.60 / 0.75 / 4.60 | 422 | 98.6 | 98.6 | 100.0 |
+| boxes | 425-1349 | 0.46 / 0.52 / 0.56 | 0.17 / 0.98 / 2.67 | 0.63 / 1.49 / 3.15 | 425 | 99.9 | 99.8 | 100.0 |
+| bowling ball | 1350-1882 | 0.47 / 0.61 / 0.63 | 0.98 / 1.81 / 2.59 | 1.45 / 2.40 / 3.17 | 1701 | 93.2 | 83.5 | 100.0 |
+| four squares | 1883-2190 | 0.44 / 0.54 / 1.23 | 0.04 / 1.24 / 3.04 | 0.51 / 1.79 / 4.08 | 2155 | 96.8 | 95.8 | 100.0 |
+| wave of squares | 2191-2255 | 0.50 / 0.54 / 0.57 | 1.06 / 1.70 / 1.76 | 1.56 / 2.20 / 2.26 | 2237 | 100.0 | 78.5 | 100.0 |
+| rolling boxes | 2256-2695 | 0.46 / 0.61 / 1.10 | 0.59 / 1.98 / 3.64 | 1.03 / 2.60 / 4.74 | 2665 | 93.4 | 92.0 | 100.0 |
+| city | 2696-3019 | 0.61 / 0.79 / 1.53 | 1.83 / 2.90 / 4.90 | 2.45 / 3.60 / 6.10 | 2875 | 42.9 | 29.3 | 98.8 |
+| big box | 3020-3441 | 0.41 / 0.51 / 0.52 | 0.26 / 2.00 / 2.08 | 0.67 / 2.49 / 2.59 | 3256 | 86.7 | 69.4 | 100.0 |
+| grid of squares | 3442-3571 | 0.63 / 0.80 / 0.80 | 0.25 / 0.44 / 0.44 | 0.88 / 1.24 / 1.24 | 3498 | 100.0 | 100.0 | 100.0 |
+| squares in squares | 3572-3758 | 0.53 / 0.61 / 0.61 | 0.21 / 2.44 / 2.44 | 0.74 / 3.04 / 3.04 | 3746 | 83.4 | 78.6 | 100.0 |
+| photos | 3759-3872 | 0.86 / 1.36 / 1.81 | 0.01 / 0.02 / 2.44 | 0.87 / 1.37 / 3.52 | 3760 | 97.4 | 97.4 | 100.0 |
+| corridor | 3873-3986 | 0.70 / 0.79 / 0.82 | 0.59 / 2.31 / 3.11 | 1.37 / 3.07 / 3.83 | 3883 | 77.2 | 67.5 | 100.0 |
+| texts | 3987-4530 | 0.54 / 1.09 / 1.35 | 0.01 / 1.44 / 3.80 | 0.57 / 1.89 / 4.26 | 4326 | 97.6 | 95.2 | 100.0 |
+| cheese | 4531-4744 | 0.42 / 1.51 / 1.51 | 0.02 / 0.08 / 0.08 | 0.45 / 1.58 / 1.58 | 4655 | 100.0 | 100.0 | 100.0 |
+| whole film | 0-4744 | 0.47 / 0.86 / 1.81 | 0.15 / 2.01 / 4.90 | 0.69 / 2.58 / 6.10 | 2875 | 91.7 | 86.9 | 99.9 |
 
 - **Measured on the board:** what a span costs (Masagin's CardCost), 24 clocks more for its registers (the engine's time per part in Garden's STATS against the spans' own), and that lists take 1.22 times as long as simulated (Masagin). Not measured: spans under 8 pixels, short
   ones that are added or multiplied, and the light's change along a span; the model takes them to be as the others.
 - **Counted:** the spans of all 4745 pictures.
-- **Simulated:** the CPU's clocks for the 44 pictures of `tools/bench/clocks.txt`, on the core in RTL with the board's memory (28 clocks to the first beat), each after the picture before it. The dearest ones by all counts are among them.
-- **Fitted:** the CPU's clocks for all others, a sum over counts that is off by 9 % in the middle and by up to 30 % for the 44.
+- **Simulated:** the CPU's clocks for the 46 pictures of `tools/bench/clocks.txt`, on the core in RTL with the board's memory (28 clocks to the first beat), each after the picture before it. The dearest ones by all counts are among them.
+- **Fitted:** the CPU's clocks for all others, a sum over counts that is off by 10 % in the middle and by up to 34 % for the 46.
 - With CPU x 1.22, four single pictures take more than 1/20 s, and none more than 1/15 s: 2835, 2875, 2909 and 2915 (6.1 to 7.1 M), each a jump in the city, where all of up to 460 shapes begin a new way at once and are blurred over half of the picture.
-- Garden on the board before `seen.dat` (commit 2e29572, 2026-12-30, 3773 pictures in the whole film): 47.6 pictures a second, lists 5.7 ms and engine 4.8 ms a picture, 12 pictures over 1/20 s, 3 over 1/15 s, the slowest 70.8 ms at 49.7 s. Simulated then and now: 2989 8.02 and 3.58 M,
+- Garden on the board before `seen.dat` (commit 2e29572, 2026-12-30, 3773 pictures in the whole film): 47.6 pictures a second, lists 5.7 ms and engine 4.8 ms a picture, 12 pictures over 1/20 s, 3 over 1/15 s, the slowest 70.8 ms at 49.7 s. Simulated then and now: 2989 8.02 and 3.67 M,
   2254 5.72 and about 1.4 M, 3759 4.61 and 2.12 M. The build with `seen.dat` has not been on the board.
 
 ## How near it is to the film
