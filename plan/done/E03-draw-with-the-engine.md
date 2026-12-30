@@ -14,3 +14,4 @@ C code for the 68k and the PC that reads `squares.dat` and draws the picture of 
 
 ## Notes
 - 2026-12-29, estimate from E01's counts: 18 clocks a run and 1.33 a pixel (one colour, CardCost) give 0.19 M clocks for the median picture and at most about 2 M for the worst one in pixels, before blur, soft edges and the CPU's lists.
+- 2026-12-30, on the board (Garden 0.4, docs/board.md): 49.4 pictures a second, lists 4.9 ms, engine 4.3 ms, the slowest picture 45.7 ms, none over 1/20 s. Done.

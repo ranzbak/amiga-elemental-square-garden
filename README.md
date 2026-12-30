@@ -14,7 +14,7 @@ maxon released the work files with the film and allows to use and alter them for
 
 ## State
 
-The film runs from start to end on a Picasso96 screen with sound, drawn by the 3D engine. On the board version 0.2 showed 47.6 pictures a second on average, and 12 of its 3773 pictures took longer than 1/20 s ([docs/board.md](docs/board.md)); the versions after it have run in the emulator only. How it works: [docs/design.md](docs/design.md), [docs/engine.md](docs/engine.md).
+The film runs from start to end on a Picasso96 screen with sound, drawn by the 3D engine. On the board it shows 49.4 pictures a second on average, of 50 at most, and none of its 3908 pictures takes longer than 1/20 s ([docs/board.md](docs/board.md)). How it works: [docs/design.md](docs/design.md), [docs/engine.md](docs/engine.md).
 What is being done: [plan/](plan/README.md). Without the 3D engine, and on AGA, it does not run yet (E04, E06).
 
 ## Build

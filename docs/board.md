@@ -1,6 +1,31 @@
 # Runs on the board
 OpenAARS, AP68080 at 113.44 MHz, 3D engine Honig, Picasso96. By Paul, with `Garden STATS`.
 
+## Garden 0.4 (7e773ed), 640x360, Paula, without `STROBE`, core m6a as far as known, 2026-12-30
+**49.4 pictures a second**, 3908 pictures for 79.0 s, at most 50 being possible. **None took longer than 1/20 s.** Lists 4.9 ms, engine 4.3, flip and wait 11.1.
+
+| part | a second | lists, ms | engine, ms | the slowest, ms | at second |
+|---|---|---|---|---|---|
+| titles | 48.8 | 3.0 | 4.6 | 26.7 | 0.2 |
+| boxes | 49.9 | 3.8 | 3.7 | 37.5 | 6.9 |
+| towers | 50.1 | 1.4 | 3.5 | 20.6 | 23.3 |
+| bowling | 49.5 | 7.9 | 4.1 | 31.7 | 31.4 |
+| four squares | 50.0 | 1.6 | 3.4 | 31.8 | 35.8 |
+| white | 49.6 | 5.8 | 3.8 | 43.6 | 44.4 |
+| city | **45.1** | 14.4 | 5.0 | **45.7** | 49.8 |
+| grid | 49.8 | 8.5 | 4.1 | 22.9 | 53.5 |
+| donut | 49.5 | 3.7 | 5.5 | 33.0 | 64.7 |
+| tunnel | 48.9 | 5.8 | 4.6 | 29.1 | 65.1 |
+| days | 49.8 | 1.3 | 5.0 | 38.3 | 72.1 |
+| cheese | 50.1 | 0.1 | 5.7 | 20.1 | 77.5 |
+
+- Read from a photo; a digit or two may be wrong.
+- **The raster is found:** "50.1 frames a second by the card's raster". So the fix of 0.3 works.
+- Played by Paula, 79.0 s of film in 79.163 s; the sound takes 0.7 % of the processor (Toccata with 0.2: 7.1 %). The textures took 8.2 s.
+- Against 0.2: the city 45.1 for 32.1, the slowest picture 45.7 ms for 70.8, over 1/20 s none for 12. What of that is `seen.dat`, what the newer core and what Paula was not measured apart. Expected for the slowest was 43 ms (at 49.7 s).
+- The titles' lists take longer than with 0.2 (3.0 for 0.6 ms); the 60 that is crossed out is new there. No picture is late by it.
+- Not said yet: how it looks (tearing, flicker), the keys, and the Toccata on this core.
+
 ## The first: Garden 0.2 (c048e9f, engine 7cc3b8f; the later 2e29572 draws the same), 640x360, Toccata Fast 16 bit stereo++, without `STROBE`, core m3a, 2026-12-30
 **47.6 pictures a second**, 3773 pictures for 79.0 s. **12 took longer than 1/20 s, 3 of them longer than 1/15 s.** Lists 5.7 ms, engine 4.8, flip and wait 10.5.
 
