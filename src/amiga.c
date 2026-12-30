@@ -644,7 +644,7 @@ int go(void)
 	struct Process *pr;
 	struct Message *wb = 0;
 	struct RDArgs *ra = 0;
-	LONG arg[5] = { 0 };
+	LONG arg[6] = { 0 };
 	const char *err = 0;
 	int rc = 20;
 
@@ -655,7 +655,25 @@ int go(void)
 	GfxBase = (struct GfxBase *)OpenLibrary((STRPTR)"graphics.library", 39);
 	if (DOSBase && IntuitionBase && GfxBase) {
 		UtilityBase = (struct UtilityBase *)DOSBase->dl_UtilityBase;
-		if (!wb && !(ra = ReadArgs((STRPTR)"STATS/S,FROM/N,TIME/N,PAULA/S,STROBE/S", arg, NULL))) PrintFault(IoErr(), (STRPTR)"Garden");
+		if (!wb && !(ra = ReadArgs((STRPTR)"STATS/S,FROM/N,TIME/N,PAULA/S,STROBE/S,HELP/S", arg, NULL))) PrintFault(IoErr(), (STRPTR)"Garden");
+		else if (arg[5]) {
+			say(
+			"Elemental Square Garden, a film by 1/2-bit Cheese (2008)\n"
+			"Amiga port by Kloot (2026), made without the original authors\n"
+			"\n"
+			"Garden [STATS] [FROM seconds] [TIME seconds] [PAULA] [STROBE] [HELP]\n"
+			"  STATS   at the end: pictures a second for each part of the film\n"
+			"  FROM    where to begin, 0 to 78\n"
+			"  TIME    for how long\n"
+			"  PAULA   sound from Paula, also if there is AHI\n"
+			"  STROBE  the original's strobe, 15 flashes a second at 50 to 57 s\n"
+			"  HELP    this text\n"
+			"\n"
+			"F1 shows or hides the pictures a second.\n"
+			"Esc, F10, Ctrl-C or a mouse button end the film.\n"
+			"Warning: the film has flashing pictures, and most of all with STROBE.\n");
+			rc = 0;
+		}
 		else {
 			const BYTE pri = pr->pr_Task.tc_Node.ln_Pri;
 			const long start = arg[1] ? *(LONG *)arg[1] : 0, secs = arg[2] ? *(LONG *)arg[2] : 0;

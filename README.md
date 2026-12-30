@@ -46,6 +46,7 @@ On an OpenAARS with a 68080 and its 3D engine, Picasso96 with a 640x480 mode of 
 | `FROM seconds`, `TIME seconds` | where to begin, and for how long |
 | `PAULA` | sound from Paula, also if there is AHI |
 | `STROBE` | the original's strobe behind the big black square, 50 to 57 s: 15 flashes a second. Without it the background stays steady there |
+| `HELP` | prints the options and the keys, and ends |
 
 **Warning: the film has flashing pictures, and most of all with `STROBE`. They can cause seizures in people with photosensitive epilepsy.**
 
