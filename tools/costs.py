@@ -29,11 +29,13 @@ def main(play, data, clocks):
     print('clocks for each: ' + ', '.join('%s %.0f' % x for x in zip(NAMES + ['picture'], weights)))
     cpu[at] = real
     both = cpu + engine
-    print('\nmillions of clocks          engine                  CPU                  both       worst   % of the pictures in time: 50/s  60/s; if the CPU takes %.2f times as long: 50/s  60/s' % SLOWER)
+    print('\nmillions of clocks          engine                  CPU                  both       worst  %% of the pictures in time: 60/s 50/s; if the CPU takes %.2f times as long: 60/s 50/s 20/s 15/s' % SLOWER)
     print('part                  pictures' + 3 * '    50 %   95 %  worst' + '      at')
     for (start, name), (end, _) in zip(PARTS + [(0, 'whole film')], PARTS[1:] + 2 * [(PICTURES, '')]):
         part = slice(start, end)
         print('%-21s %4d-%4d' % (name, start, end - 1) + ''.join(' %7.2f %6.2f %6.2f' % (*np.percentile(x[part], (50, 95)) / 1e6, x[part].max() / 1e6) for x in (engine, cpu, both)) + ' %7d' % (start + both[part].argmax())
-              + ''.join(' %7.1f' % (100 * (engine[part] + by * cpu[part] <= CLOCK / rate).mean()) for by in (1, SLOWER) for rate in (50, 60)))
+              + ''.join(' %7.1f' % (100 * (engine[part] + by * cpu[part] <= CLOCK / rate).mean()) for by, rate in ((1, 60), (1, 50), (SLOWER, 60), (SLOWER, 50), (SLOWER, 20), (SLOWER, 15))))
+    if (late := np.where(engine + SLOWER * cpu > CLOCK / 20)[0]).size:
+        print('\nover 20/s: ' + ', '.join('%d%s %.1f' % (p, '' if p in known else ' (fitted)', (engine[p] + SLOWER * cpu[p]) / 1e6) for p in late))
 
 main(*sys.argv[1:])
