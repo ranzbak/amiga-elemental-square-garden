@@ -71,6 +71,12 @@ build/Garden: build/garden.elf
 build/garden.elf: src/amiga.c src/shapes.c src/lines.c src/engine.c src/aga.c src/shapes_half.c src/lines_half.c $(wildcard src/*.h) | build
 	$(CROSS)gcc $(M68K) -Wall -Wextra -Wno-parentheses -Wno-pointer-sign -Wno-volatile-register-var -Wno-array-bounds -Werror -g -flto -flto-partition=one -fwhole-program \
 	  -Wl,--emit-relocs,-Ttext=0 $(filter %.c,$^) -o $@
+# for any AGA machine from a 68020 on, without an FPU
+build/BlitTest: src/blittest.c | build
+	$(CROSS)gcc -m68020 -msoft-float -mno-strict-align -O2 -fno-strict-aliasing -fno-tree-loop-distribute-patterns -nostdlib -fomit-frame-pointer -Wall -Wextra -Wno-parentheses -Wno-pointer-sign -Wno-volatile-register-var \
+	  -Wno-array-bounds -Wno-missing-field-initializers -Werror -fwhole-program -Wl,--emit-relocs,-Ttext=0 $< -o $@.elf
+	@! $(CROSS)objdump -r $@.elf | grep R_68K_PC32 || { echo "$@: a jump that elf2hunk breaks"; false; }
+	$(TOOLS)/elf2hunk $@.elf $@ > /dev/null
 # the film's own track: it is the authors', as squares.dat is, and stays out of git
 build/garden.pcm: | build
 	nice -n 19 ffmpeg -nostdin -loglevel error -y -threads 1 -i $(AVI) -vn -f s16le -c:a pcm_s16le $@
@@ -81,9 +87,9 @@ build/garden.snd: build/mkmusic build/garden.pcm
 build/Garden.info: tools/mkicon.py | build
 	$(PYTHON) $< build
 dist: build/garden.zip
-build/garden.zip: build/Garden build/squares.dat build/seen.dat build/aga.dat build/garden.snd build/Garden.info src/ReadMe
+build/garden.zip: build/Garden build/BlitTest build/squares.dat build/seen.dat build/aga.dat build/garden.snd build/Garden.info src/ReadMe
 	rm -rf build/dist $@; mkdir -p build/dist/Garden
-	cp build/Garden build/squares.dat build/seen.dat build/aga.dat build/garden.snd build/Garden.info src/ReadMe build/dist/Garden
+	cp build/Garden build/BlitTest build/squares.dat build/seen.dat build/aga.dat build/garden.snd build/Garden.info src/ReadMe build/dist/Garden
 	cp build/Drawer.info build/dist/Garden.info
 	cd build/dist && nice -n 19 zip -qrX ../garden.zip Garden Garden.info
 build/corner_test: tests/corner_test.c src/lines.c src/lines.h src/shapes.h | build
