@@ -10,6 +10,7 @@ typedef struct {
 	int depth, colours; u32 colour[256];    /* what the last picture has to be shown with: 00RRGGBB */
 	int longs;                              /* how many of them it had to write */
 	u32 bitmaps;                            /* those that it shows, 0: none */
+	u32 shapes;                             /* a hash of all that it shows, 0: draw it whatever it is */
 } Buffer;
 enum { AGA_CANVAS = AGA_W * AGA_H, AGA_NEW = 256 };             /* bytes; and what a cell in was is that has to be written, whatever it shows */
 

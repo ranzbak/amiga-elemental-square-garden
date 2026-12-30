@@ -657,6 +657,7 @@ static void show(int b)
 static void digits_aga(Buffer *b)               /* white is the last colour, and goes with a fade of the picture */
 {
 	int y, x, i;
+	b->shapes = 0;                          /* it has to be drawn again */
 	for (y = 0; y < 14; y++) {
 		u32 bits = 0;
 		for (x = 15; x >= 0; x--) bits = bits << 2 | (fps_bits[y / 2] >> x & 1 ? 3 : 0);
