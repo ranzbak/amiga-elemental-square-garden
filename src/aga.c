@@ -11,6 +11,8 @@ _Static_assert((int)COLUMN == (int)AGA_CELL && (int)W == (int)AGA_W && (int)H ==
 #define DEPTH 5
 #endif
 enum { GREYS = 1 << DEPTH };
+/* What stands out less than 3 pixels of white is not drawn: docs/engine.md, "seen.dat" */
+static const Limit limits[] = { { 0, 65535, 30 }, { 0, 0, 0 } };
 static u8 greys[GREYS], level[256];             /* the palette's from 1 on, and which of them is the nearest to each grey. Colour 0 is the screen around the picture, and stays black */
 static Buffer *to_;
 
@@ -66,7 +68,7 @@ static const u8 *bitmap(int shape) { int i; for (i = 0; i < nbitmaps; i++) if ((
 int aga_bitmaps(const void *dat, u32 size, void *room)
 {
 	int i; const u8 *const p = dat;
-	bitmaps = p; canvas = room;
+	bitmaps = p; canvas = room; shapes_limits = limits;
 	if (size < 12 || u4(p) != 0x45534741 || u4(p + 4) != u4(film + 44)) return 0;
 	nbitmaps = u4(p + 8);
 	if (12 + 24 * nbitmaps > (int)size) return 0;
@@ -144,6 +146,96 @@ static void bitmaps_picture(Buffer *b, int first, int n)
 	for (i = 0; i < m; i++) lay_bitmap(layer[i], part[i]);
 	canvas_to_planes();
 }
+/* ------------------------------------------------------------------ outlines that stand still or go up or down
+   For the lines each row of a blur like that is another one, and it needs many copies. So the outline is drawn once, still, and each pixel becomes the sum over those above it: exact, and the same for all lines of
+   a text that move together */
+#define FALLS 3.f                               /* pixels: from here on one alone is worth it, too */
+static u8 still[W * H], fallen[W * H];
+INLINE float near(float a, float b) { return __builtin_fabsf(a - b) < .05f; }
+static int falls(const Shown *s)
+{
+	const Place *const p = s->at, *const q = p + s->places - 1;
+	return OUTLINED(s) && s->places < 3 && near(p->x, q->x) && near(p->a, q->a) && near(p->b, q->b) && near(p->c, q->c) && near(p->d, q->d) && !(s->flags & (ADDS | BITMAP)) && s->y1 - s->y0 < H - 3;
+}
+static float way_of(const Shown *s) { return s->at[s->places - 1].y - s->at->y; }
+static float part_of(float y) { return y - down(y); }
+/* the same but for whole rows, to a quarter */
+static int like(const Shown *s, const Shown *t)
+{
+	const Place *const p = s->at, *const q = t->at;
+	return s->number == t->number && near(p->x, q->x) && near(p->a, q->a) && near(p->b, q->b) && near(p->c, q->c) && near(p->d, q->d) && near(way_of(s), way_of(t)) && part_of(s->y0 - t->y0 + .25f) <= .5f;
+}
+static int apart(const Shown *s, const Shown *t) { return s->x1 <= t->x0 || t->x1 <= s->x0 || s->y1 <= t->y0 || t->y1 <= s->y0; }
+static int left_of(const Shown *s) { return s->x0 < 4 ? 0 : (int)s->x0 - 1 & ~3; }
+static int right_of(const Shown *s) { return s->x1 > W - 4 ? W : (int)s->x1 + 5 & ~3; }
+/* how much s covers, of 255, into fallen: as if the top of its box, that has its way in it, were at top, 0 to 1. Gives how many rows it has */
+static int fall(const Shown *s, float top)
+{
+	static u32 sum[W]; static const u8 none[W];
+	const Shown *list; Shown one = *s; Place at = *s->at; u8 *const keep = canvas;
+	const float way = __builtin_fabsf(way_of(s)), high = s->y1 - s->y0 - way;
+	const int whole = (int)(way + .5f), x0 = left_of(s), x1 = right_of(s), end = up(top + high) + 1, sharp = end < H ? end : H, last = sharp + whole, rows = last < H ? last : H; const u32 by = whole ? (1 << 24) / whole : 0;
+	int x, y;
+	top += by ? .5f : way * .5f;            /* the sums begin with a whole row */
+	at.y = least(at.y, at.y + way_of(s)) - s->y0 + top;
+	one.at = &at; one.places = 1; one.colour = 0xffffff; one.fade = 1; one.y0 = top; one.y1 = top + high; list = &one;
+	canvas = still; lines_draw(&list, 1, 0, FULL, to_bytes); for (x = 0; x < AGA_CELLS; x++) copy_down(x, sharp); canvas = keep;
+	if (!by) { for (y = 0; y < sharp; y++) memcpy(fallen + y * W + x0, still + y * W + x0, x1 - x0); return sharp; }
+	for (x = x0; x < x1; x++) sum[x] = 0;
+#define ROW(y) ((y) >= 0 && (y) < sharp ? still + (y) * W : none)
+	for (y = 0; y < rows; y++) {
+		const u8 *const in = ROW(y), *const out = ROW(y - whole); u8 *const to = fallen + y * W;
+		for (x = x0; x < x1; x++) to[x] = (sum[x] += in[x] - out[x]) * by >> 24;
+	}
+	return rows;
+}
+/* and that over the canvas, y rows further down */
+static void lay_fallen(const Shown *s, int rows, int down_)
+{
+	const int x0 = left_of(s), n = right_of(s) - x0, grey = s->colour & 255, full = (int)(s->fade * 258), white = grey == 255 && s->fade == 1; int x, y;
+	for (y = down_ < 0 ? -down_ : 0; y < rows && y + down_ < H; y++) {
+		const u8 *const from = fallen + y * W + x0; u8 *const to = canvas + (y + down_) * W + x0;
+		for (x = 0; x < n; x++) {
+			if (!(x & 3)) {
+				const u32 c = *(const u32 *)(from + x);
+				if (!c) { x += 3; continue; }
+				if (white && !*(u32 *)(to + x)) { *(u32 *)(to + x) = c; x += 3; continue; }           /* the most are like this */
+			}
+			to[x] += (grey - to[x]) * (from[x] * full >> 8) >> 8;
+		}
+	}
+}
+/* The picture if some fall. 0: none does, or something lies over one */
+static int falling_picture(const Shown *const *s, int n)
+{
+	enum { MOST = 32 };
+	const Shown *fast[MOST], *rest[MANY]; int i, j, m = 0, k = 0, x, y, worth = 0;
+	if (n > MANY) return 0;
+	for (i = 0; i < n; i++) {
+		if (m < MOST && falls(s[i])) { if (__builtin_fabsf(way_of(s[i])) >= FALLS || m && fast[m - 1]->number == s[i]->number) worth = 1; fast[m++] = s[i]; continue; }
+		for (j = 0; j < m; j++) if (!apart(s[i], fast[j])) return 0;
+		rest[k++] = s[i];
+	}
+	if (!worth) return 0;
+	lines_draw(rest, k, 0, FULL, to_bytes); for (i = 0; i < AGA_CELLS; i++) copy_down(i, H);
+	for (i = 0; i < m; i++) {               /* shortcut: those that are alike come together, also if one of another grey lies between them; the film has none that touch */
+		const Shown *const a = fast[i]; float top; int rows;
+		if (!a) continue;
+		top = part_of(a->y0); rows = fall(a, top);
+		for (j = i; j < m; j++) if (fast[j] && like(a, fast[j])) { lay_fallen(fast[j], rows, down(fast[j]->y0 - top + .5f)); fast[j] = j == i ? a : 0; }
+	}
+	for (y = 0; y < H; y++) for (x = 0; x < AGA_CELLS; x++) {
+		const u32 *const from = (const u32 *)(canvas + y * W + x * AGA_CELL); const u32 one = *from; u32 d[8], to[8]; const int c = level[one & 255];
+		for (i = 1; i < 8 && from[i] == one; i++) ;
+		if (i == 8 && (one ^ (one >> 8 | one << 24)) == 0) { for (i = 0; i < DEPTH; i++) to[i] = -(c >> i & 1); put(x, y, to, c, DEPTH); continue; }
+		for (i = 0; i < 8; i++) { const u32 p = from[i]; d[i] = level[p >> 24] << 24 | level[p >> 16 & 255] << 16 | level[p >> 8 & 255] << 8 | level[p & 255]; }
+#ifdef HOST
+		for (i = 0; i < 8; i++) d[i] = __builtin_bswap32(d[i]);
+#endif
+		planes_of(d, to); put(x, y, to, hash(to, DEPTH), DEPTH);
+	}
+	return 1;
+}
 void aga_picture(float time, Buffer *b)
 {
 	const int n = shapes_at(time); int i, first = 0, last = n; Colour zero = { 0, 0, 0 }, one = { 255, 255, 255 };
@@ -159,6 +251,7 @@ void aga_picture(float time, Buffer *b)
 	}
 	depth_is(b, DEPTH); b->bitmaps = 0;
 	b->colour[0] = 0; for (i = 1; i < GREYS; i++) b->colour[i] = rgb(colour_mix(zero, 1 - greys[i] / 255.f, one, greys[i] / 255.f));
+	if (falling_picture(shown + first, last - first)) return;
 	lines_draw(shown + first, last - first, 0, FULL, to_planes);
 	for (i = 0; i < AGA_CELLS; i++) close_(i, H);
 }

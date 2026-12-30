@@ -40,8 +40,6 @@ static UBYTE *plane[8], *block;                 /* block: chip RAM for the coppe
 static u32 *head, *list, *idle, *fast;
 static int pitch, wide, planes, high, rate, failed;     /* rate: lines a second */
 
-void *memset(void *d, int v, unsigned long n) { UBYTE *p = d; while (n--) { *p++ = v; __asm__ volatile(""); } return d; }
-
 static u32 lines(void) { const u32 h = ciab->ciatodhi, m = ciab->ciatodmid; return h << 16 | m << 8 | ciab->ciatodlow; }        /* high holds the others until low is read */
 /* When the count goes on by a carry, it is 4096 less for some us (a fault of the 8520): so begin where it goes on by one, and never go back */
 static u32 begin(void) { u32 a = lines(), b, n = 4000000; while ((b = lines()) != a + 1 && --n) a = b; if (!n) failed = 3; return b; }

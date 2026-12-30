@@ -3,10 +3,8 @@
 
 enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define COPY_WAY 10.f                   /* pixels that an outline moves from one of its copies to the next */
-#ifndef COPY_DOWN
 #define COPY_DOWN (W == 640 ? COPY_WAY : 4.f)           /* and down or up, where a copy has no blur of its own: the 3D engine has textures for most of these */
-#endif
-#define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next, */
+#define LOOK_WAY (12.f * W / 640)       /* and a turned square from one look at it to the next, */
 #define SMALL 8.f                       /* pixels: a turned square whose box with its way is no larger is drawn as that box, as much fainter, if there are more shapes than FEW */
 #define THIN .4f                        /* or this much of its shorter side, for else there are stripes; but not if there are more shapes than FEW: the time is worth more for rows then */
 enum { MOSTCOPIES = W == 640 ? 3 : 8, MOSTCORNERS = 1024, MOSTROWS = 6, SLIGHT = ONE / 256, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };

@@ -41,10 +41,8 @@ static struct Library *P96Base;
 
 __attribute__((used)) static const char ver[] = "$VER: Garden 0.5 (30.12.2026)";
 enum { FILM_SECONDS = 79 };
+void *memset(void *, int, unsigned long); void *memcpy(void *, const void *, unsigned long);
 static int aga;                                 /* 1: AGA, 0: Picasso96 */
-
-void *memset(void *d, int v, unsigned long n) { u8 *p = d; while (n--) { *p++ = v; __asm__ volatile(""); } return d; }
-void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q = s; while (n--) { *p++ = *q++; __asm__ volatile(""); } return d; }
 
 /* ----------------------------------------------- the three Picasso96 calls */
 struct RenderInfo { UBYTE *Memory; WORD BytesPerRow, pad; ULONG RGBFormat; };
