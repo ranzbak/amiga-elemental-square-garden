@@ -273,8 +273,10 @@ static void add_looks(const Shown *s, Track *t, int few)
 static void add_edges(const Shown *s, int owner, const Place *p, const Place *q, float share)
 {
 	const Place way = { q->x - p->x, q->y - p->y, q->a - p->a, q->d - p->d, q->b - p->b, q->c - p->c };
+	/* a way along the rows is exact in one copy. shortcut: the 3D engine gets copies for it all the same; to be left out there when its pictures may change */
+	const Place turns = { W == 640 ? q->x : p->x, q->y, q->a, q->d, q->b, q->c };
 	const float far = way_of(p, q);
-	const int contours = u2(SHAPE(s) + 4), moves = far >= 1, wanted = up(most(far / COPY_WAY, __builtin_fabsf(way.y) / COPY_DOWN));
+	const int contours = u2(SHAPE(s) + 4), moves = far >= 1, wanted = up(most(way_of(p, &turns) / COPY_WAY, __builtin_fabsf(way.y) / COPY_DOWN));
 	const int copies = wanted < 1 ? 1 : lowest(wanted, nedges > MOSTEDGES / 2 ? 3 : MOSTCOPIES);          /* 3: so that there is room for the edges of all */
 	const u8 *const counts = film + u4(SHAPE(s)), *points = counts + 2 * (contours + (contours & 1));
 	/* in the middle of the first copy's way; k and g make FINE steps of the points in the file */

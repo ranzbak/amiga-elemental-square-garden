@@ -64,7 +64,7 @@ The film's bitmaps once more, for AGA: 320x180, 256 colours, made from `squares.
 |---|---|
 | u16 | the shape in `squares.dat` |
 | u16 | if it fades over another bitmap, that one's shape; else 0 |
-| 4 x u16 | x, y, width, height in pixels of 320x180; x and the width are multiples of 4 |
+| 4 x u16 | x, y, width, height in pixels of 320x180 |
 | u32 | where in the file its pixels are, a byte each |
 | u32 | where its 256 colours are, `00RRGGBB` each |
 | u32 | where the 256 colours are that show the other one with the same pixels |

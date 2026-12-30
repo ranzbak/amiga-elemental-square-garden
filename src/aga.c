@@ -151,7 +151,7 @@ static void bitmaps_picture(Buffer *b, int first, int n)
    For the lines each row of a blur like that is another one, and it needs many copies. So the outline is drawn once, still, and each pixel becomes the sum over those above it, which is exact. It is kept for the
    next pictures and for the other lines of a text that are like it */
 #define FALLS 3.f                               /* pixels: from here on one alone is worth it, too */
-enum { STILLS = 16, ROOM = 16384, SMOOTH = 8 };        /* a picture of the text that falls in needs up to eight still ones and eight blurred ones */
+enum { STILLS = 16, ROOM = 16384, SMOOTH = 7 };        /* a picture of the text that falls in needs up to eight still ones and eight blurred ones */
 static struct { Place at; int number, quarter, blur, rows, last; } still[STILLS]; static u8 still_pixels[STILLS][ROOM]; static int turn;
 INLINE int near(float a, float b) { return __builtin_fabsf(a - b) < .05f; }
 INLINE int in_place(const Place *p, const Place *q) { return near(p->x, q->x) && near(p->a, q->a) && near(p->b, q->b) && near(p->c, q->c) && near(p->d, q->d); }
@@ -163,14 +163,16 @@ static int falls(const Shown *s)
 	return OUTLINED(s) && s->places < 3 && in_place(s->at, s->at + s->places - 1) && !(s->flags & (ADDS | BITMAP)) && s->y1 - s->y0 < H - 3 && s->x1 > 0 && s->x0 < W && (right_of(s) - left_of(s)) * (s->y1 - s->y0 + 3) <= ROOM;
 }
 static int apart(const Shown *s, const Shown *t) { return s->x1 <= t->x0 || t->x1 <= s->x0 || s->y1 <= t->y0 || t->y1 <= s->y0; }
-/* How much s covers, of 255, from left_of() to right_of(), if the top of its box is so many quarters of a pixel below a row, and it goes down so many rows from there. Gives its number in still */
+/* How much s covers, of 255, from left_of() to right_of(), if the top of its box is so many quarters of a pixel below a row, and it goes down so many rows from there; -1 quarters: any will do. Gives its number
+   in still */
 static int still_of(const Shown *s, int quarter, int blur)
 {
 	const Shown *list; Shown one = *s; Place at = *s->at; u8 *const keep = canvas; static u8 room[AGA_CANVAS] __attribute__((aligned(4)));
-	const float top = quarter * .25f, high = s->y1 - s->y0 - __builtin_fabsf(way_of(s)); const int x0 = left_of(s), n = right_of(s) - x0; int i, k, from = 0, rows = up(top + high) + 1;
+	const float high = s->y1 - s->y0 - __builtin_fabsf(way_of(s)); const int x0 = left_of(s), n = right_of(s) - x0; int i, k, from = 0, rows; float top;
 	turn++;
-	for (i = 0; i < STILLS; i++) if (still[i].number == s->number && still[i].quarter == quarter && still[i].blur == blur && in_place(&still[i].at, s->at)) { still[i].last = turn; return i; }
-	if (blur) from = still_of(s, quarter, 0);
+	for (i = 0; i < STILLS; i++) if (still[i].number == s->number && (quarter < 0 || still[i].quarter == quarter) && still[i].blur == blur && in_place(&still[i].at, s->at)) { still[i].last = turn; return i; }
+	if (blur) quarter = still[from = still_of(s, quarter, 0)].quarter; else if (quarter < 0) quarter = 0;
+	top = quarter * .25f; rows = up(top + high) + 1;
 	for (k = 0, i = 1; i < STILLS; i++) if (still[i].last < still[k].last) k = i;
 	if (blur) {
 		static u32 sum[W], row[W / 4]; static const u32 none[W / 4]; const u32 by = (1 << 24) / blur; const int sharp = rows; int x, y;
@@ -195,13 +197,13 @@ static int still_of(const Shown *s, int quarter, int blur)
 /* and s over the canvas */
 static void lay_still(const Shown *s)
 {
-	const float way = __builtin_fabsf(way_of(s)); const int whole = (int)(way + .5f), fine = down((s->y0 + (whole ? .5f : way * .5f)) * 4 + .5f),        /* .5: the sums begin with a whole row */
-		at = whole < SMOOTH ? fine : fine + 2 & ~3;             /* in a long blur parts of a row are not seen, and all lines of a text are the same */
-	const int k = still_of(s, at & 3, whole), x0 = left_of(s), n = right_of(s) - x0, rows = still[k].rows, grey = s->colour & 255, full = (int)(s->fade * 258), plain = s->fade == 1 && (grey == 255 || !grey);
+	const float way = __builtin_fabsf(way_of(s)); const int whole = (int)(way + .5f), fine = down((s->y0 + (whole ? .5f : way * .5f)) * 4 + .5f);          /* .5: the sums begin with a whole row */
+	const int k = still_of(s, whole < SMOOTH ? fine & 3 : -1, whole), at = fine - still[k].quarter + 2 >> 2;               /* in a long blur parts of a row are not seen, and all lines of a text are the same */
+	const int x0 = left_of(s), n = right_of(s) - x0, rows = still[k].rows, grey = s->colour & 255, full = (int)(s->fade * 258), plain = s->fade == 1 && (grey == 255 || !grey);
 	const u32 under = grey ? 0 : 0xffffffff; int x, y, i;
 	COUNT(C_SPANS, rows * n);
-	for (y = at >> 2 < 0 ? -(at >> 2) : 0; y < rows && y + (at >> 2) < H; y++) {
-		const u8 *const from = still_pixels[k] + y * n; u8 *const to = canvas + (y + (at >> 2)) * W + x0;
+	for (y = at < 0 ? -at : 0; y < rows && y + at < H; y++) {
+		const u8 *const from = still_pixels[k] + y * n; u8 *const to = canvas + (y + at) * W + x0;
 		for (x = 0; x < n; x += 4) {
 			const u32 c = *(const u32 *)(from + x);
 			if (!c) continue;
