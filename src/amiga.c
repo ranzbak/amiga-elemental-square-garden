@@ -36,7 +36,7 @@ struct Device *TimerBase;
 struct UtilityBase *UtilityBase;                /* for Stricmp() */
 static struct Library *P96Base;
 
-__attribute__((used)) static const char ver[] = "$VER: Garden 0.2 (30.12.2026)";
+__attribute__((used)) static const char ver[] = "$VER: Garden 0.3 (30.12.2026)";
 enum { FILM_SECONDS = 79 };
 
 void *memset(void *d, int v, unsigned long n) { u8 *p = d; while (n--) { *p++ = v; __asm__ volatile(""); } return d; }
@@ -420,23 +420,27 @@ static int black(int b)                         /* all of a buffer: the borders 
 /* One picture a frame at most: that is 50 a second on a screen of 50 Hz (Paul), as all modes of the OpenAARS's own driver are, and each picture then stays as long as the others.
    A core with a raster of its own for the card says when the vertical blank is: rtl/rtg/rtg_crtc.v and amiga_sw/rtg/minimig.card.asm, CRTC_STATUS, in MinimigAGA_TC64. Else 50 a second by the clock */
 #define RASTER (*(volatile UWORD *)0xb80160)    /* $C7 in the upper byte, 1 in the lowest bit: vertical blank */
-enum { LOOKS = 1 << 18 };                       /* at the raster, at most, whatever it says: some frames */
+enum { LOOKS = 1 << 18 };                       /* at the raster for one frame, at most, whatever it says: 20 ms at 76 ns each, and one takes about 500 */
 static int raster;
+static const char *pace = "the card's raster";
 static ULONG frame, blank_at;                   /* E clock ticks: how long a frame takes, and when one began */
 static ULONG flipped[2];                        /* the last flip, the one before */
 static void raster_find(void)                   /* the core's number is known already */
 {
 	ULONG first = 0;
-	int k, n = LOOKS;
+	int k, n;
 	raster = RASTER >> 8 == 0xc7;
+	if (!raster) pace = "the clock: the card has no raster";
 	for (k = 0; k < 9 && raster; k++) {
+		n = LOOKS;
 		while (RASTER & 1 && --n) ;
 		while (!(RASTER & 1) && --n > 0) ;
 		blank_at = eclock();
 		if (!k) first = blank_at;
-		if (n <= 0) raster = 0;
+		if (n <= 0) { raster = 0; pace = "the clock: the raster stands still"; }
 	}
 	frame = (blank_at - first) / 8;
+	if (raster && frame < efreq / 51) pace = "the clock: the raster is quicker";
 	if (!raster || frame < efreq / 51) { raster = 0; frame = efreq / 50; blank_at = eclock(); }
 }
 static void next_frame(void)                    /* waits if the last flip was in this frame */
@@ -448,7 +452,7 @@ static void next_frame(void)                    /* waits if the last flip was in
 	sleep_until(begun + frame - efreq / 1000);              /* the last millisecond, awake: so the count of frames never drifts from the screen */
 	while (!(RASTER & 1) && --n) ;
 	blank_at = eclock();
-	if (!n) raster = 0;
+	if (!n) { raster = 0; pace = "the clock: the raster stopped"; }
 }
 static void events(void)
 {
@@ -488,7 +492,7 @@ static void say_part(const char *name, const struct Part *p)
 	LONG a[11];
 	if (!p->n) return;
 	a[0] = (LONG)name; TENTHS(1, (LONG)(10.f * efreq * p->n / p->all + .5f)); TENTHS(3, MS(p->lists, p->n)); TENTHS(5, MS(p->engine, p->n)); TENTHS(7, MS(p->slowest, 1)); TENTHS(9, (LONG)(10 * p->at));
-	VPrintf((STRPTR)"%-12s %3ld.%ld a second, lists %3ld.%ld ms, engine %3ld.%ld ms; slowest %3ld.%ld ms at %2ld.%ld s\n", a);
+	VPrintf((STRPTR)"%-12s %2ld.%ld fps, lists %2ld.%ld ms, engine %2ld.%ld; slowest %3ld.%ld at %2ld.%ld s\n", a);
 }
 
 /* not inlined: it saves FPU registers before its first line, so go() looks for the FPU */
@@ -599,10 +603,10 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 		VPrintf((STRPTR)"  flip and wait for the screen %ld.%ld ms a picture\n", a);
 		a[0] = drawn; a[1] = over20; a[2] = over15;
 		VPrintf((STRPTR)"  %ld pictures; %ld took longer than 1/20 s, %ld of them longer than 1/15 s\n", a);
-		TENTHS(0, (LONG)(10.f * efreq / frame + .5f)); a[2] = (LONG)(raster ? "the card's raster" : "the clock, for there is no raster to look at"); TENTHS(3, MS(making, 1000));
+		TENTHS(0, (LONG)(10.f * efreq / frame + .5f)); a[2] = (LONG)pace; TENTHS(3, MS(making, 1000));
 		VPrintf((STRPTR)"  %ld.%ld frames a second by %s; the textures took %ld.%ld s to make\n", a);
 		a[0] = (LONG)(viaahi ? ahiname : "Paula"); TENTHS(1, (LONG)(10 * from)); TENTHS(3, (LONG)(10 * t)); a[6] = MS(begin, 10); a[5] = a[6] / 1000; a[6] %= 1000;
-		VPrintf((STRPTR)"  played by %s, from second %ld.%ld to %ld.%ld in %ld.%03ld s of the E clock\n", a);
+		VPrintf((STRPTR)"  played by %s, from second %ld.%ld to %ld.%ld in %ld.%03ld s\n", a);
 		if (silent) { TENTHS(0, (LONG)(10 * silent)); VPrintf((STRPTR)"  THE SOUND STOPPED at second %ld.%ld: AHI did not call any more, and the E clock went on alone\n", a); }
 		TENTHS(0, busy > idle ? (LONG)(1e3f * (busy - idle) / busy) : 0); a[2] = busy; a[3] = idle;
 		VPrintf((STRPTR)"  the sound takes %ld.%ld %% of the processor (%ld ticks with it, %ld without)\n", a);
@@ -650,7 +654,8 @@ int go(void)
 			const BPTR con = wb ? Open((STRPTR)"CON:0/20/640/90/Garden", MODE_NEWFILE) : 0, old = con ? SelectOutput(con) : 0;
 			say("Elemental Square Garden, a film by 1/2-bit Cheese (2008)\n"
 				"graphics: maxon, music: D Fast; not for commercial use\n"
-				"Amiga port by Kloot (2026), made without the original authors and not endorsed by them\n"
+				"Amiga port by Kloot (2026), made without the original authors,\n"
+				"and not endorsed by them\n"
 				"Warning: the film has flashing pictures\n");
 			err = start < 0 || start >= FILM_SECONDS || secs < 0 ? "FROM and TIME are seconds, and the film has 79." :
 			      !(SysBase->AttnFlags & AFF_FPU40) ? "This demo needs a 68080: a processor with an FPU." : run(arg[0] && !wb, start, secs, arg[3], arg[4]);
