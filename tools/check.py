@@ -25,16 +25,14 @@ KNOWN = [(422, 425, 2, 'the edge of a composition moves while the shutter is ope
          (3759, 3761, 30, 'Unsharp Mask makes the first faint photo brighter; ours sharpens the photo before it fades in'),
          (3880, 3880, 5, TURN), (4042, 4042, 4, RAMP), (4070, 4070, 5, RAMP)]
 ENGINE_MEAN = 0.6
-AGA_MEAN = 1.2          # most of it is because there are 31 greys
+AGA_MEAN = 0.55
 ROWS = 'fast shapes in a full picture: the engine\'s lines are worked out for several rows at a time'
 MANY = 'more than 64 shapes: up to twelve rows at a time, bent ways drawn straight, and what is hardly seen on its way left out'
 BLUR = 'a quick text is a texture, blurred by the nearest of some sizes of it, and the blurs of two that meet are multiplied'
 ENGINE = sorted([k for k in KNOWN if k[0] not in (422, 2723, 3759, 3880, 4070)] + [
     (422, 425, 3, KNOWN[0][3]), (325, 327, 3, BLUR), (2151, 2151, 3, ROWS), (2156, 2156, 3, ROWS), (2669, 2669, 2, MANY), (2723, 2930, 17, MANY + '; and ' + JOLT), (3002, 3002, 2, MANY),
     (3759, 3761, 35, KNOWN[-4][3]), (3880, 3889, 5, ROWS), (419, 419, 2, ROWS), (4069, 4070, 5, KNOWN[-1][3]), (4166, 4171, 4, BLUR), (4222, 4232, 6, BLUR), (4293, 4295, 4, BLUR), (4321, 4322, 5, BLUR)])
-FALL = 'a text falls in fast: its blur is some copies of its outline, 4 pixels apart'
-AGA = [(422, 425, 3, KNOWN[0][3]), KNOWN[1], (2077, 2077, 7, RAMP), (2108, 2108, 7, RAMP), (2127, 2127, 6, RAMP), (2152, 2152, 4, TURN), (2665, 2665, 2, MANY), (2708, 2930, 13, MANY + '; and ' + JOLT), (3002, 3002, 3, MANY),
-       (3759, 3761, 27, KNOWN[-4][3]), (3880, 3889, 5, ROWS.replace('the engine\'s ', '')), (4070, 4070, 4, RAMP), (4168, 4175, 4, FALL), (4218, 4231, 4, FALL)]
+AGA = [(422, 425, 3, KNOWN[0][3]), KNOWN[1], (2077, 2077, 7, RAMP), (2108, 2108, 7, RAMP), (2127, 2127, 6, RAMP), (2152, 2152, 4, TURN), (2729, 2915, 13, MANY + '; and ' + JOLT), (3759, 3761, 27, KNOWN[-4][3]), (3880, 3889, 5, ROWS.replace('the engine\'s ', '')), (4070, 4070, 4, RAMP)]
 
 
 def around(x, op):
