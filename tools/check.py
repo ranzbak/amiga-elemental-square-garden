@@ -1,4 +1,5 @@
-"""check.py film squares.dat film.avi : compares every picture with the original at 640x360, per part; fails above the limits"""
+"""check.py film squares.dat film.avi [play film.dat] : compares every picture with the original at 640x360, per part; fails above the limits.
+With play the pictures are the engine's, and beside it stands how far film's are from the original and play's from film's"""
 import os
 import subprocess
 import sys
@@ -13,10 +14,6 @@ NOISE = 24              # of 255: the film's own compression, and the greys of a
 LIMIT = 1.0             # % of the picture that may be off by more than a pixel
 MEAN = 5.0              # of 255: mean difference
 
-PARTS = [(0, 'logo, titles'), (425, 'boxes'), (1350, 'bowling ball'), (1883, 'four squares'), (2191, 'wave of squares'),
-         (2256, 'rolling boxes'), (2696, 'city'), (3020, 'big box'), (3442, 'grid of squares'), (3572, 'squares in squares'),
-         (3759, 'photos'), (3873, 'corridor'), (3987, 'texts'), (4531, 'cheese')]
-
 TURN = 'a quick turn inside one picture: two straight pieces in the shutter are too few'
 RAMP = 'the film\'s blur is denser at one end than the keys say; the reason was not found'
 JOLT = 'last picture before the camera jumps: the film blurs its big shapes evenly, the keys hold them for 4/5 of the shutter'
@@ -26,6 +23,13 @@ KNOWN = [(422, 425, 2, 'the edge of a composition moves while the shutter is ope
          (2723, 2909, 5, JOLT),
          (3759, 3761, 30, 'Unsharp Mask makes the first faint photo brighter; ours sharpens the photo before it fades in'),
          (3880, 3880, 5, TURN), (4042, 4042, 4, RAMP), (4070, 4070, 5, RAMP)]
+ENGINE_MEAN = 0.6
+ROWS = 'fast shapes in a full picture: the engine\'s lines are worked out for several rows at a time'
+MANY = 'more than 64 shapes: up to twelve rows at a time, bent ways drawn straight, and what is hardly seen on its way left out'
+BLUR = 'a quick text is a texture, blurred by the nearest of some sizes of it, and the blurs of two that meet are multiplied'
+ENGINE = sorted([k for k in KNOWN if k[0] not in (422, 2723, 3759, 3880, 4070)] + [
+    (422, 425, 3, KNOWN[0][3]), (325, 327, 3, BLUR), (2151, 2151, 3, ROWS), (2156, 2156, 3, ROWS), (2669, 2669, 2, MANY), (2723, 2930, 17, MANY + '; and ' + JOLT), (3002, 3002, 2, MANY),
+    (3759, 3761, 35, KNOWN[-4][3]), (3880, 3889, 5, ROWS), (419, 419, 2, ROWS), (4069, 4070, 5, KNOWN[-1][3]), (4166, 4171, 4, BLUR), (4222, 4232, 6, BLUR), (4293, 4295, 4, BLUR), (4321, 4322, 5, BLUR)])
 
 
 def around(x, op):
@@ -35,22 +39,32 @@ def around(x, op):
     return op(op(r[:, :-2], r[:, 1:-1]), r[:, 2:])
 
 
-def main(film, data, avi):
-    p = subprocess.Popen([film, data, '0', str(original.PICTURES), str(W)], stdout=subprocess.PIPE)
-    mean, off = np.zeros(original.PICTURES), np.zeros(original.PICTURES)
+def grey(p):
+    return np.frombuffer(p.stdout.read(3*W*H), np.uint8).reshape(H, W, 3) @ np.array([0.299, 0.587, 0.114])
+
+
+def main(film, data, avi, play=None, seen=None):
+    known_misses, limit_all = (ENGINE, ENGINE_MEAN) if play else (KNOWN, MEAN)
+    exact = subprocess.Popen([film, data, '0', str(original.PICTURES), str(W)], stdout=subprocess.PIPE)
+    p = subprocess.Popen([play, seen, '0', str(original.PICTURES), '1'], stdout=subprocess.PIPE) if play else exact
+    mean, off, drawn, between = np.zeros((4, original.PICTURES))
     for f, d in enumerate(original.pictures(avi, W, H, 'gray')):
         a = np.frombuffer(d, np.uint8).reshape(H, W).astype(np.int16)
-        b = np.frombuffer(p.stdout.read(3*W*H), np.uint8).reshape(H, W, 3) @ np.array([0.299, 0.587, 0.114])
+        b = grey(p)
         mean[f] = np.abs(a - b).mean()
         off[f] = 100 * ((b > around(a, np.maximum) + NOISE) | (b < around(a, np.minimum) - NOISE)).mean()
+        if play:
+            e = grey(exact)
+            drawn[f], between[f] = np.abs(a - e).mean(), np.abs(b - e).mean()
     known = np.zeros(len(off), bool)
     bad = []
-    print('part                 pictures   mean diff  worst    off by over 1 pixel: mean %  worst %  at')
-    for (a, name), (b, _) in zip(PARTS, PARTS[1:] + [(original.PICTURES, '')]):
+    print('part                 pictures   mean diff  worst    off by over 1 pixel: mean %  worst %  at' + (4*' ' + 'exact drawing: to the film  to ours' if play else ''))
+    for (a, name), (b, _) in zip(original.PARTS, original.PARTS[1:] + [(original.PICTURES, '')]):
         w = a + off[a:b].argmax()
-        print('%-20s %4d-%4d %7.2f %8.2f %27.3f %9.2f  %d' % (name, a, b-1, mean[a:b].mean(), mean[a:b].max(), off[a:b].mean(), off[w], w))
+        print('%-20s %4d-%4d %7.2f %8.2f %27.3f %9.2f  %4d' % (name, a, b-1, mean[a:b].mean(), mean[a:b].max(), off[a:b].mean(), off[w], w)
+              + ('%22.2f %19.2f' % (drawn[a:b].mean(), between[a:b].mean()) if play else ''))
     print('\nknown misses, with their own limits:')
-    for a, b, limit, why in KNOWN:
+    for a, b, limit, why in known_misses:
         known[a:b+1] = True
         n, w = (off[a:b+1] > LIMIT).sum(), off[a:b+1].max()
         print('%4d-%4d  %2d picture(s) over %.0f %%, worst %5.2f %% (limit %d): %s' % (a, b, n, LIMIT, w, limit, why))
@@ -58,6 +72,8 @@ def main(film, data, avi):
             bad.append('pictures %d-%d: %.2f %%' % (a, b, w))
     for f in np.where(~known & ((off > LIMIT) | (mean > MEAN)))[0]:
         bad.append('picture %d: mean %.2f, off %.2f %%' % (f, mean[f], off[f]))
+    if mean.mean() > limit_all:
+        bad.append('the mean of the film is over %.1f' % limit_all)
     print('\nwhole film: mean difference %.3f of 255; %d of %d pictures over %.0f %%' % (mean.mean(), (off > LIMIT).sum(), len(off), LIMIT))
     print('\n'.join(['FAILED'] + bad) if bad else 'ok')
     return bool(bad)
