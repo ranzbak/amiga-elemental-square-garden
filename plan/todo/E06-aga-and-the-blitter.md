@@ -8,6 +8,7 @@ The CPU writes a list of blits to chip RAM and goes on with the next picture; th
 Worked out, not measured:
 - A rectangle in four bitplanes is about 23 copper instructions: masks and modulo once, then pointer, minterm, size and a wait for each plane. That is 92 bytes: 100 rectangles are 9 KB, 1.3 ms for the CPU to write at 7 MB/s, and about 2.6 ms for the copper to read.
 - Only what makes a difference is blitted (Paul), as with the 3D engine: which shapes these are is worked out on the PC (E03). In the city, pictures 2968-3006, 562 shapes are drawn on average, 271 of them can be seen, and 208 have another colour than what is under them.
+- AGA may show fewer shapes than RTG, for chip RAM is slower (Paul). E03's file gives each shape a level of how much it stands out; AGA takes a higher limit than RTG. Under 9 changed pixels are 102 of the 245 that make a difference in pictures 2976-3006.
 - What is large costs the blitter: one bitplane of 640x360 is 8 ms (design.md), so it should fill only what changed.
 - The city has up to 960 shapes: a list of all would be too long. Of what makes a difference (up to about 285) it is 26 KB, 3.7 ms to write and 7.4 ms for the copper to read. Otherwise the CPU draws there.
 
