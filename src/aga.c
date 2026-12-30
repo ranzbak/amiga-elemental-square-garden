@@ -151,7 +151,7 @@ static void bitmaps_picture(Buffer *b, int first, int n)
    For the lines each row of a blur like that is another one, and it needs many copies. So the outline is drawn once, still, and each pixel becomes the sum over those above it, which is exact. It is kept for the
    next pictures and for the other lines of a text that are like it */
 #define FALLS 3.f                               /* pixels: from here on one alone is worth it, too */
-enum { STILLS = 16, ROOM = 16384, SMOOTH = 7 };        /* a picture of the text that falls in needs up to eight still ones and eight blurred ones */
+enum { STILLS = 16, ROOM = 16384, SMOOTH = 5 };        /* a picture of the text that falls in needs up to eight still ones and eight blurred ones */
 static struct { Place at; int number, quarter, blur, rows, last; } still[STILLS]; static u8 still_pixels[STILLS][ROOM]; static int turn;
 INLINE int near(float a, float b) { return __builtin_fabsf(a - b) < .05f; }
 INLINE int in_place(const Place *p, const Place *q) { return near(p->x, q->x) && near(p->a, q->a) && near(p->b, q->b) && near(p->c, q->c) && near(p->d, q->d); }
