@@ -12,7 +12,7 @@ from unicorn.m68k_const import UC_CPU_M68K_M68040, UC_M68K_REG_A7, UC_M68K_REG_D
 W, H = 640, 360
 RAM, SIZE = 0x40000000, 64 << 20                                # what the engine sees; the card is where it begins
 STACK, STUBS, END = 0xf00000, 0xf01000, 0xf02000                # below them the program
-DAT, LISTS, TEXTURES = 0x1000000, 0x1800000, 0x1900000          # memory that it does not see
+DAT, LISTS, TEXTURES = 0x1000000, 0x1a00000, 0x1b00000          # memory that it does not see
 elf = open(sys.argv[1], 'rb').read()
 dat = open(sys.argv[3], 'rb').read()
 word = lambda b, o, n=4: int.from_bytes(b[o:o + n], 'big')

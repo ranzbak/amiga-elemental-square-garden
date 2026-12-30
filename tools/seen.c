@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MOMENTS = 4, FIELD = 40, NEAR_RUN = 60, MOVED = 8, MIXED = 0x1000000, KEPT = 255 };
+enum { MOMENTS = 4, FIELD = 40, NEAR_RUN = 60, MOVED = 8, MIXED = 0x1000000, KEPT = 255, EDGE = 64 };
 static const float moment[MOMENTS] = { 0, .33f, .66f, .99f };
 typedef struct { Shown s; Place at[3]; int use, there; } Item;
 static Item item[MOMENTS][MOSTSHOWN];
@@ -47,17 +47,20 @@ static float draw(int m, int calm, int i, int paint)
 	const Shown *const s = &item[m][i].s; const int flat = s->fade == 1 && !(s->flags & (ADDS | BITMAP)), colour = s->flags & BITMAP ? MIXED : s->colour; const float moved = way(s);
 	const float grey = s->flags & BITMAP ? 128 : ((colour >> 16 & 255) + (colour >> 8 & 255) + (colour & 255)) / 3.f;
 	float stands_out = 0, share = 1; int x, y, any = 0;
+	const int whole = !moved && !s->number && s->x1 - s->x0 >= 2 && s->y1 - s->y0 >= 2;        /* its edges alone do not count if they change little: they lie on those of one like it */
 	if (moved) {            /* what it covers, over all the pixels that it meets */
 		const Place *const p = s->at; const float box = (s->x1 - s->x0) * (s->y1 - s->y0); share = least(1, fabsf(p->a * p->d - p->b * p->c) / most(box, 1));
 	}
 	PIXELS(s) {
-		int *const c = &canvas[m][calm].colour[y][x]; float *const g = &canvas[m][calm].grey[y][x], part; int in;
+		int *const c = &canvas[m][calm].colour[y][x]; float *const g = &canvas[m][calm].grey[y][x], part, change; int in;
 		if (!paint && canvas[m][calm].top[y][x] > i || *c == colour && colour != MIXED && !(s->flags & ADDS)) continue;
 		if (!(in = inside(s, x, y, moved))) continue;
-		any = 1; part = s->fade * (in == 2 ? 1 : moved ? share : least(1, least(x + 1, s->x1) - most(x, s->x0)) * least(1, least(y + 1, s->y1) - most(y, s->y0)));
-		stands_out += most(0, part) * (s->flags & BITMAP || colour & 0xffff ^ colour >> 8 ? most(128, fabsf(grey - *g)) : s->flags & ADDS ? grey : fabsf(grey - *g)) / 255;
+		part = s->fade * (in == 2 ? 1 : moved ? share : !s->upright ? .5f : most(0, least(x + 1, s->x1) - most(x, s->x0)) * most(0, least(y + 1, s->y1) - most(y, s->y0)));
+		change = part * (s->flags & BITMAP || colour & 0xffff ^ colour >> 8 ? most(128, fabsf(grey - *g)) : s->flags & ADDS ? grey : fabsf(grey - *g));
+		if (in == 2 || !whole || change > EDGE) any = 1;
+		stands_out += change / 255;
 		if (!paint) continue;
-		*g = s->flags & ADDS ? least(255, *g + grey * part) : *g + (grey - *g) * most(0, part);
+		*g = s->flags & ADDS ? least(255, *g + grey * part) : *g + (grey - *g) * part;
 		*c = in == 2 && flat ? colour : MIXED;
 	}
 	return any ? stands_out + 1e-6f : 0;
@@ -114,7 +117,7 @@ int main(int n, char **v)
 	shapes_open(dat, size); for (i = 0; i < nuses; i++) strobe[i] = strobe[i] && u2(uses + 20 * i + 10);
 	for (p = 0; p < film_pictures; p++) look_at(p);
 	if (!(f = fopen(v[2], "wb"))) return perror(v[2]), 1;
-	fwrite("ESGV\0\0\0\0", 1, 8, f);
+	fwrite("ESGV", 1, 4, f); put2(f, size >> 16); put2(f, size & 65535); put2(f, 0); put2(f, 0);
 	for (p = 0; p < film_pictures; p++) for (i = 0; i < nuses; i++) {               /* in the order of their beginnings, then back to front */
 #define LEVEL(p) level[(p) * nuses + i]
 		if (LEVEL(p) && !(p && LEVEL(p - 1))) {
@@ -125,6 +128,6 @@ int main(int n, char **v)
 			put2(f, p); put2(f, end - p); put2(f, i); put2(f, nodes_); put2(f, most_); count++;
 		}
 	}
-	fseek(f, 4, SEEK_SET); put2(f, count >> 16); put2(f, count);
-	return fclose(f) ? perror(v[2]), 1 : (printf("%d uses, %d runs, %d bytes\n", nuses, count, 8 + RUN * count), 0);
+	fseek(f, 8, SEEK_SET); put2(f, count >> 16); put2(f, count);
+	return fclose(f) ? perror(v[2]), 1 : (printf("%d uses, %d runs, %d bytes\n", nuses, count, 12 + RUN * count), 0);
 }

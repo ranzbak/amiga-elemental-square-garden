@@ -39,7 +39,9 @@ extern int shown_bent, shown_others;    /* how many of them have 3 places; are n
 extern const u8 *film;                  /* squares.dat */
 extern int film_pictures;
 enum { RUN = 10 };                      /* bytes of a run in seen.dat */
-extern int shapes_limit;                /* what stands out less is not drawn: levels of tools/seen.c, for a run as it begins */
+/* What stands out less than level is not drawn if it is there in one of these pictures; and then in none of its run, so that nothing goes on and off. Levels: tools/seen.c, 1 to 255. The last one of a list is empty */
+typedef struct { u16 from, to, level; } Limit;
+extern const Limit *shapes_limits;      /* 0: all is drawn that makes a difference */
 int shapes_open(const void *dat, u32 size);     /* 0: this is not the file. seen.dat may lie right behind it: size is that of both */
 void shapes_calm(void);                 /* after that, without the film's strobes: changes the file in memory */
 void shapes_fifty(void);                /* after that the 60 of "60 FPS version" is crossed out, and 50 is written beside it */

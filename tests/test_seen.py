@@ -4,7 +4,7 @@ import sys
 
 import numpy as np
 
-SIZE, STEP, SOFT = 640*360*3, 1.7, 9            # SOFT: one step of 565
+SIZE, STEP, SOFT = 640*360*3, 1.7, 72           # SOFT: what a soft edge upon another one may change (EDGE in tools/seen.c), and a step of 565
 PICTURES = int(4744/STEP)
 worst = []
 for word in ([], ['amiga']):

@@ -323,21 +323,23 @@ static void music_stop(void)
 }
 
 /* ----------------------------------------------------------------- the files */
-/* squares.dat, the shapes and how they move: all of it stays in memory */
+/* squares.dat, the shapes and how they move, and behind it seen.dat, which of them can be seen: all of it stays in memory. It goes without the second one, too, but slower */
 static const char *film_load(void)
 {
 	const BPTR f = Open((STRPTR)"PROGDIR:squares.dat", MODE_OLDFILE);
 	ULONG head[12], *dat = 0;                               /* the last one of these is the file's size */
+	const BPTR g = Open((STRPTR)"PROGDIR:seen.dat", MODE_OLDFILE); LONG more = 0;
 	const char *err = 0;
-	if (!f) return "Cannot open squares.dat: it belongs beside the program.";
+	if (!f) { if (g) Close(g); return "Cannot open squares.dat: it belongs beside the program."; }
+	if (g) { Seek(g, 0, OFFSET_END); more = Seek(g, 0, OFFSET_BEGINNING); if (more < 0 || more > 1 << 20) more = 0; }
 	if (Read(f, head, sizeof head) != sizeof head || head[11] < sizeof head || head[11] > 64 << 20) err = "squares.dat is damaged.";
-	else if (!(dat = big(head[11]))) err = "Not enough memory for the shapes.";
+	else if (!(dat = big(head[11] + more))) err = "Not enough memory for the shapes.";
 	else {
 		memcpy(dat, head, sizeof head);
 		if (Read(f, dat + 12, head[11] - sizeof head) != (LONG)(head[11] - sizeof head)) err = "squares.dat is too short.";
-		else if (!shapes_open(dat, head[11])) err = "squares.dat is damaged.";
+		else if (!(more && Read(g, (UBYTE *)dat + head[11], more) == more && shapes_open(dat, head[11] + more)) && !shapes_open(dat, head[11])) err = "squares.dat is damaged.";
 	}
-	Close(f);
+	Close(f); if (g) Close(g);
 	return err;
 }
 /* garden.snd, a piece at a time: read, decoded, and for Paula made smaller */

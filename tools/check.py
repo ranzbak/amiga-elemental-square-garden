@@ -1,4 +1,4 @@
-"""check.py film squares.dat film.avi [play] : compares every picture with the original at 640x360, per part; fails above the limits.
+"""check.py film squares.dat film.avi [play film.dat] : compares every picture with the original at 640x360, per part; fails above the limits.
 With play the pictures are the engine's, and beside it stands how far film's are from the original and play's from film's"""
 import os
 import subprocess
@@ -43,10 +43,10 @@ def grey(p):
     return np.frombuffer(p.stdout.read(3*W*H), np.uint8).reshape(H, W, 3) @ np.array([0.299, 0.587, 0.114])
 
 
-def main(film, data, avi, play=None):
+def main(film, data, avi, play=None, seen=None):
     known_misses, limit_all = (ENGINE, ENGINE_MEAN) if play else (KNOWN, MEAN)
     exact = subprocess.Popen([film, data, '0', str(original.PICTURES), str(W)], stdout=subprocess.PIPE)
-    p = subprocess.Popen([play, data, '0', str(original.PICTURES), '1'], stdout=subprocess.PIPE) if play else exact
+    p = subprocess.Popen([play, seen, '0', str(original.PICTURES), '1'], stdout=subprocess.PIPE) if play else exact
     mean, off, drawn, between = np.zeros((4, original.PICTURES))
     for f, d in enumerate(original.pictures(avi, W, H, 'gray')):
         a = np.frombuffer(d, np.uint8).reshape(H, W).astype(np.int16)

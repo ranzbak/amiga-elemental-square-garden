@@ -18,7 +18,7 @@ static int nuses, next, nactive, free_, was;
 /* What makes a difference in the picture, from tools/seen.c: for each run of pictures the first one, how many, the use, how many of its nodes are over by then, and how much it stands out. It lies behind the
    file in memory; without it each use is a run */
 static const u8 *runs; static int nruns;
-int shapes_limit;
+const Limit *shapes_limits;
 /* Each use of this picture has a slot. What does not move for some time stays there as it is, without a look at the file: this is most of a picture with hundreds of shapes. If it moves inside the picture
    too its places are in other ones, so that a slot has 64 bytes: all that is looked at has to stay in the CPU's cache */
 typedef struct { Shown s; Place at; } Slot;
@@ -36,8 +36,8 @@ int shapes_open(const void *dat, u32 size)
 	runs = 0; nruns = nuses;
 	if (size > u4(film + 44)) {
 		const u8 *const p = film + u4(film + 44); const u32 rest = size - u4(film + 44);
-		if (rest < 8 || u4(p) != 0x45534756 || (rest - 8) / RUN < u4(p + 4)) return 0;
-		runs = p + 8; nruns = u4(p + 4);
+		if (rest < 12 || u4(p) != 0x45534756 || u4(p + 4) != u4(film + 44) || (rest - 12) / RUN < u4(p + 8)) return 0;         /* made from this file? */
+		runs = p + 12; nruns = u4(p + 8);
 	}
 	was = -1; none();
 	return !u2(shapes + 4);
@@ -49,9 +49,11 @@ INLINE int start_of(int k) { return u2(runs ? runs + RUN * k : USE(k) + 8); }
 /* the picture where it is over; at once for what does not stand out */
 INLINE int end_of(int k)
 {
-	const u8 *const r = runs + RUN * k;
+	const u8 *const r = runs + RUN * k; const Limit *l;
 	if (!runs) return u2(USE(k) + 8) + u2(USE(k) + 10);
-	return u2(r) + ((int)u2(r + 8) < shapes_limit || !u2(uses + 20 * u2(r + 4) + 10) ? 0 : u2(r + 2));
+	if (!u2(uses + 20 * u2(r + 4) + 10)) return u2(r);
+	for (l = shapes_limits; l && l->from < l->to; l++) if (u2(r + 8) < l->level && u2(r) < l->to && u2(r) + u2(r + 2) > l->from) return u2(r);
+	return u2(r) + u2(r + 2);
 }
 static void go_to(int picture)
 {

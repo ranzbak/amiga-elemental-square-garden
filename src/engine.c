@@ -252,10 +252,16 @@ static int as_texture(int k, int n)
 }
 /* The shapes are lines, and what is a texture or has a colour is drawn over them. shortcut: no line lies over a bitmap or a colour but one that is all over the picture, and what has a colour is a whole
    rectangle; make check sees it if a film has others */
+/* the end of the city is all that takes more than 1/20 s with all its shapes: what stands out less than two pixels of white on black is left out */
+static const Limit limits[] = {
+#ifndef EXACT
+	{ 2968, 3008, 14 },
+#endif
+	{ 0 } };
 void engine_picture(float time, u32 at, int pitch)
 {
 	static const Shown *list[MOSTSHOWN]; static struct { const Shown *s; float share, zero; int way; } over[MOSTSHOWN];     /* what is all over the picture makes zero of black, and share more than that of white */
-	const int n = shapes_at(time), bare = n && shape_hides(*shown) && ((*shown)->flags & BITMAP || !grey(*shown));
+	const int n = (shapes_limits = limits, shapes_at(time)), bare = n && shape_hides(*shown) && ((*shown)->flags & BITMAP || !grey(*shown));
 	int i, j, nlist = shown_others ? 0 : n, nover = 0, black = ROUND << 8, bright = WHITE << 8;
 	at_ = at; pitch_ = pitch; nspans = nbands = nareas = 0;
 	for (i = nlist; i < n; i++) {

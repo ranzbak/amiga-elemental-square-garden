@@ -78,17 +78,17 @@ build/garden.snd: build/mkmusic build/garden.pcm
 build/Garden.info: tools/mkicon.py | build
 	$(PYTHON) $< build
 dist: build/garden.zip
-build/garden.zip: build/Garden build/squares.dat build/garden.snd build/Garden.info src/ReadMe
+build/garden.zip: build/Garden build/squares.dat build/seen.dat build/garden.snd build/Garden.info src/ReadMe
 	rm -rf build/dist $@; mkdir -p build/dist/Garden
-	cp build/Garden build/squares.dat build/garden.snd build/Garden.info src/ReadMe build/dist/Garden
+	cp build/Garden build/squares.dat build/seen.dat build/garden.snd build/Garden.info src/ReadMe build/dist/Garden
 	cp build/Drawer.info build/dist/Garden.info
 	cd build/dist && nice -n 19 zip -qrX ../garden.zip Garden Garden.info
 build/machine_test: tests/machine_test.c src/machine.h src/adpcm.h | build
 	gcc -g -O1 -fsanitize=address,undefined -fno-sanitize-recover -Wall -Wextra $< -lm -o $@
-test: build/machine_test build/garden.snd build/garden.pcm build/Garden build/play build/play_san build/squares.dat
+test: build/machine_test build/garden.snd build/garden.pcm build/Garden build/play build/play_san build/film.dat
 	build/machine_test build/garden.snd build/garden.pcm
-	nice -n 19 build/play_san build/squares.dat 0 119 39.7 costs > /dev/null
-	$(PYTHON) tests/test_changes.py build/play build/squares.dat
+	nice -n 19 build/play_san build/film.dat 0 119 39.7 costs > /dev/null
+	$(PYTHON) tests/test_changes.py build/play build/film.dat
 
 build:
 	mkdir -p $@
@@ -96,20 +96,21 @@ build:
 film: build/film build/squares.dat
 	$(PYTHON) tools/side.py $^ $(AVI) $(SIDE)
 
-engine: build/play build/squares.dat
+engine: build/play build/film.dat
 	$(PYTHON) tools/side.py $^ $(AVI) $(SIDE_ENGINE) 1
 
 # the same with checks of each access, for some pictures of each part
 build/play_san: tools/play.c $(PLAY) $(wildcard src/*.h tools/honig/*.h) | build
 	gcc -g -O1 -fsanitize=address,undefined -fno-sanitize=shift -fno-sanitize-recover -DHOST -fno-math-errno -w -o $@ tools/play.c $(PLAY) -lm
 
-check: build/film build/squares.dat build/play build/play_san build/render68k.elf build/engine.so
+check: build/film build/film.dat build/play build/play_exact build/play_san build/render68k.elf build/engine.so
 	$(PYTHON) tests/test_motion.py
-	$(PYTHON) tests/test_times.py build/play build/squares.dat
-	nice -n 19 build/play_san build/squares.dat 0 80 59.7 costs > /dev/null
-	nice -n 19 $(UNICORN) tools/enginecheck.py build/render68k.elf build/engine.so build/squares.dat 0 67
+	$(PYTHON) tests/test_times.py build/play build/film.dat
+	$(PYTHON) tests/test_seen.py build/play_exact build/squares.dat build/film.dat
+	nice -n 19 build/play_san build/film.dat 0 80 59.7 costs > /dev/null
+	nice -n 19 $(UNICORN) tools/enginecheck.py build/render68k.elf build/engine.so build/film.dat 0 67
 	$(PYTHON) tools/check.py build/film build/squares.dat $(AVI)
-	$(PYTHON) tools/check.py build/film build/squares.dat $(AVI) build/play
+	$(PYTHON) tools/check.py build/film build/squares.dat $(AVI) build/play build/film.dat
 
 count: build/count build/squares.dat
 	nice -n 19 $^
