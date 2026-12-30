@@ -47,5 +47,5 @@ First, before any of it: a small program that measures on the board how fast the
 - **A rectangle in the copper's list is 148 bytes, not 92:** a wait before each plane, both halves of the pointer, and the place where the copper starts again.
 - The text lines that fall in were the dearest pictures, not the city.
 
-What Paul runs on the board: `BlitTest` (a photo of the table), then `Garden AGA STATS`. Not done, because it needs the board: exits by the mouse and F10 (the emulator's script cannot press them). Point 3 is decided by the table; the CPU's whole traffic to chip RAM is what a blitter could take over at 320x180, so it is more likely to pay
+What Paul runs on the board: `BlitTest` (a photo of the table), then `Garden AGA STATS`. In FS-UAE: the whole film, Esc, Ctrl-C, no graphics card (then AGA by itself), and RTG afterwards. Not tried, for the emulator's script cannot do it: the start from the icon, the mouse button, F1 and F10. Point 3 is decided by the table; the CPU's whole traffic to chip RAM is what a blitter could take over at 320x180, so it is more likely to pay
 for 640x360.
