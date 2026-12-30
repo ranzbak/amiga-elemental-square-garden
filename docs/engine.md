@@ -19,7 +19,15 @@ A row is ten columns of 64 pixels. Only columns in which something changes from 
 
 **Turned squares.** In the lines, too. A still one has edges a pixel wide at least. A moving one is looked at every 12 pixels of its way (if it is thin, every 0.4 of its shorter side), eight (16) times for each of its straight pieces at most; from look to look its sides move evenly.
 
-**Fast shapes in full pictures.** If many blurred rows meet, squares that move up or down or turn are worked out for two to six rows at a time (`WORK` in `src/lines.c`), all of them in the same rows, for each row in which one changes is a new line. What stands still, and outlines, always keep each row.
+**What is not worked out.** What lies under all of one of the eight largest squares (40 pixels or more, opaque, moving or not) is left out before the lines are made: in the wave of squares that is 627 of 738 shapes.
+A shape that goes less than 1/32 pixel a picture takes steps of that size, with a look at its place in the file for each step only. The steps are fixed in the film's time, so a time gives the same picture however one gets there.
+
+**Fast shapes in full pictures.** If many blurred rows meet, squares that move up or down or turn are worked out for two to six rows at a time (`WORK` in `src/lines.c`), all of them in the same rows, for each row in which one changes is a new line.
+What stands still, and outlines, always keep each row. With more than 64 shapes (`FEW`) the CPU's time goes into the shapes themselves, and then
+- up to twelve rows are taken at a time;
+- if more than 64 of them go round a bend, all do so straight on;
+- what is smaller than 0.15 of its way is left out, for it is hardly seen;
+- turned squares get fewer looks, and one that stays with its way inside 8 x 8 pixels is drawn as that box, as much fainter.
 
 **Outlines (texts) that are there for ten pictures or more** in one size, white or black, are textures, made once at the start (DXT1, 512 texels wide tiles). The first is made for the fraction of a pixel at which
 the outline stands the longest, and is sharp there. If the outline moves there are more of them, each with fewer texels along the way than the one before: stretched back by the engine's filter they are its blur.
@@ -31,7 +39,7 @@ White over black is one pass, added. Over anything else a second texture takes a
 
 **Colour** (red rectangles, for two pictures at a time, in the city) is a rectangle of the white texture with the engine's colour register.
 
-**A fade of all of the picture** is no pass: it changes the lines and the light of the textures.
+**A fade of all of the picture** is no pass: it changes the greys of the lines and the light of the textures.
 
 The engine cuts light off to 565; so the lines' greys go from 3 to 253 instead of 0 to 255, which makes the cut a rounding.
 
