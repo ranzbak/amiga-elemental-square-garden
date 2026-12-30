@@ -4,7 +4,6 @@
 enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define COPY_WAY 10.f                   /* pixels that an outline moves from one of its copies to the next */
 #define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next, */
-#define FAINT .15f                      /* of its way: a shape that is smaller is left out if there are more shapes than FEW */
 #define SMALL 8.f                       /* pixels: a turned square whose box with its way is no larger is drawn as that box, as much fainter, if there are more shapes than FEW */
 #define THIN .4f                        /* or this much of its shorter side, for else there are stripes; but not if there are more shapes than FEW: the time is worth more for rows then */
 enum { MOSTCOPIES = 3, MOSTCORNERS = 1024, MOSTROWS = 6, SLIGHT = ONE / 256, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
@@ -12,7 +11,7 @@ enum { MOSTCOPIES = 3, MOSTCORNERS = 1024, MOSTROWS = 6, SLIGHT = ONE / 256, MOS
 #ifdef EXACT                            /* for tests/test_seen.py: every row and every look, whatever it costs */
 enum { WORK = 1 << 28, FEW = 1 << 28 };
 #else
-enum { WORK = 1700, FEW = 64 };
+enum { WORK = 1700, FEW = MANY };
 #endif
 
 /* A shape along a line: each ramp adds h from x0 to x1, and the sum is how much it covers there, of ONE */
@@ -245,7 +244,6 @@ static float way_of(const Place *p, const Place *q)
 	return most(most(most(__builtin_fabsf(x), __builtin_fabsf(y)), most(__builtin_fabsf(x + a), __builtin_fabsf(y + b))),
 		most(most(__builtin_fabsf(x + c), __builtin_fabsf(y + d)), most(__builtin_fabsf(x + a + c), __builtin_fabsf(y + b + d))));
 }
-INLINE float size_of(float x, float y) { return __builtin_fabsf(x) + __builtin_fabsf(y); }
 static void add_looks(const Shown *s, Track *t, int few)
 {
 	int i, k;
@@ -253,17 +251,11 @@ static void add_looks(const Shown *s, Track *t, int few)
 	if (nlooks + 1 + 2 * MOSTLOOKS > MOSTTURNED) return;
 	add_look(s->at, s->at, 0, s->fade);
 	for (i = 0; i + 1 < s->places; i++) {
-		const Place *const p = s->at + i, *const q = straight ? p + s->places - 1 : p + 1; const float way = way_of(p, q), thin = few ? least(size_of(p->a, p->b), size_of(p->c, p->d)) * THIN : LOOK_WAY, step = thin < 2 ? 2 : least(thin, LOOK_WAY); const int most_ = thin < LOOK_WAY ? MOSTLOOKS : MOSTLOOKS / 2, n = way > step * most_ ? most_ : up(way / step + .01f);
+		const Place *const p = s->at + i, *const q = straight ? p + s->places - 1 : p + 1; const float way = way_of(p, q), thin = few ? least(length(p->a, p->b), length(p->c, p->d)) * THIN : LOOK_WAY, step = thin < 2 ? 2 : least(thin, LOOK_WAY); const int most_ = thin < LOOK_WAY ? MOSTLOOKS : MOSTLOOKS / 2, n = way > step * most_ ? most_ : up(way / step + .01f);
 		for (k = 1; k <= n; k++) add_look(p, q, (float)k / n, (straight ? 1 : i ? 1 - s->bend : s->bend) * s->fade / n);
 		if (straight) break;
 	}
 	t->looks = nlooks - t->first;
-}
-/* so small for its way that it is hardly seen on it */
-static int faint(const Shown *s)
-{
-	const Place *const p = s->at, *const q = p + s->places - 1;
-	return s->places > 1 && !s->number && (size_of(p->a, p->c) < FAINT * __builtin_fabsf(q->x - p->x) || size_of(p->b, p->d) < FAINT * __builtin_fabsf(q->y - p->y));
 }
 static void add_edges(const Shown *s, int owner, const Place *p, const Place *q, float share)
 {
@@ -428,7 +420,7 @@ void lines_draw(const Shown *const *s, int n, int black, int white, To *to)
 	for (i = 0; i < n; i++) {
 		const Shown *const a = s[i]; Track *const t = track + m;
 		int first;
-		if (n > FEW && faint(a)) continue;
+		if (n > MANY && shape_faint(a)) continue;
 		t->adds = a->flags & ADDS; t->grey = (white - black) * (int)(a->colour >> 8 & 255) / 255 + (t->adds ? 0 : black); t->points = 0; t->cover = 0; t->each = 0; j = 0;
 		small = n > FEW && !a->upright && !OUTLINED(a) && a->x1 - a->x0 < SMALL && a->y1 - a->y0 < SMALL;
 		if (small || a->upright && a->places == 1) {            /* the most are like this */

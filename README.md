@@ -29,7 +29,7 @@ The film's release, with its After Effects project, is not in this repository an
     mkdir -p ~/.cache/esg/orig/x && unzip -q ~/.cache/esg/orig/esg.zip -d ~/.cache/esg/orig/x
     make dist
 
-That takes about 4 minutes, most of it for `build/squares.dat`, the shapes. `build/garden.zip` then has the drawer `Garden` with the program, `squares.dat`, `garden.snd` (the film's own track) and an icon. The last two are the authors': do not publish them.
+That takes about 4 minutes, most of it for `build/squares.dat`, the shapes. `build/garden.zip` then has the drawer `Garden` with the program, `squares.dat`, `seen.dat` (which of the shapes can be seen), `garden.snd` (the film's own track) and an icon. The last two are the authors': do not publish them.
 
 `make test` is a quick test, `make check` the long one (its needs are in the Makefile's first lines).
 

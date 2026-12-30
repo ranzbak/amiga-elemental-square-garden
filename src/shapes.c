@@ -3,6 +3,7 @@
 
 #define SCALE (W / 1280.f)
 #define STILL .75f                      /* pixels: less than this while the shutter is open is no movement */
+#define FAINT .15f                      /* of its way: a shape that is smaller is hardly seen */
 #define STRAIGHT .5f                    /* and a bend that is less than this off the straight way is none */
 
 static const Shown *list[MOSTSHOWN];
@@ -184,6 +185,11 @@ int shape_covers(const Shown *s, const Shown *under)
 		}
 	}
 	return 1;
+}
+int shape_faint(const Shown *s)
+{
+	const Place *const p = s->at, *const q = p + s->places - 1;
+	return s->places > 1 && !s->number && (length(p->a, p->c) < FAINT * __builtin_fabsf(q->x - p->x) || length(p->b, p->d) < FAINT * __builtin_fabsf(q->y - p->y));
 }
 /* gives if it can be seen, and 2 if it hides all */
 static int show(Shown *s, Place *at, Place *one, const u8 *use, const u8 *node, float time, int picture)

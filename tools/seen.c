@@ -2,6 +2,7 @@
    Each picture is looked at at some moments up to the next one, with the film's strobes and without them, for the player may leave them out. A use counts if at one of them it has a pixel, soft edges
    included, that nothing opaque hides and that has another colour without it: from the back to the front, without the ones that do not count. It is decided for all moments at once, for what one
    leaves out can be what another one hides.
+   In a picture with many shapes the faint ones do not count: the player does not draw them anyway.
    Its level is 8 * log2(1 + its pixels times contrast), that is 0 to 143: the most of a run of pictures, and of the runs next to it, so that nothing goes on and off for being small. Small ones side by
    side stand out together: the ones that stand out no more than it does, in its field of 40 x 40 pixels, count for a quarter. */
 #include "../src/shapes.c"
@@ -70,10 +71,10 @@ static void look_at(int p)
 	static struct { float x, y, much; } out[MOSTSHOWN];
 	int m, i, j, calm, x, y, n = 0, still = 1, moments, all = 0;
 	for (m = 0; m < MOMENTS; m++) {
-		shapes_at(p + moment[m]); n = nactive;
+		const int many = shapes_at(p + moment[m]) > MANY; n = nactive;
 		for (i = 0; i < n; i++) {
 			Item *const t = item[m] + i; const Slot *const a = slot + active[i].slot;
-			t->s = a->s; t->use = active[i].use; t->there = a->s.seen;
+			t->s = a->s; t->use = active[i].use; t->there = a->s.seen && !(many && shape_faint(&a->s));
 			memcpy(t->at, a->s.at, a->s.places * sizeof(Place)); t->s.at = t->at;
 			if (m && (a->s.places != item[0][i].s.places || a->s.fade != item[0][i].s.fade || memcmp(t->at, item[0][i].at, a->s.places * sizeof(Place)))) still = 0;
 			all |= a->s.number == SIXTY;            /* the player draws over this one what the file does not know */

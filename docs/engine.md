@@ -19,14 +19,15 @@ A row is ten columns of 64 pixels. Only columns in which something changes from 
 
 **Turned squares.** In the lines, too. A still one has edges a pixel wide at least. A moving one is looked at every 12 pixels of its way (if it is thin, every 0.4 of its shorter side), eight (16) times for each of its straight pieces at most; from look to look its sides move evenly.
 
-**What is not worked out.** What lies under all of one of the eight largest squares (40 pixels or more, opaque, moving or not) is left out before the lines are made: in the wave of squares that is 627 of 738 shapes.
+**What is not drawn.** Most of the hundreds of shapes in a full picture make no difference in it. `tools/seen.c` finds out on the PC, in one to two minutes, in which pictures each use does, and writes `build/seen.dat` (next section).
+Without that file what lies under all of one of the eight largest squares is still left out, but the player works out where all shapes are.
 A shape that goes less than 1/32 pixel a picture takes steps of that size, with a look at its place in the file for each step only. The steps are fixed in the film's time, so a time gives the same picture however one gets there.
 
 **Fast shapes in full pictures.** If many blurred rows meet, squares that move up or down or turn are worked out for two to six rows at a time (`WORK` in `src/lines.c`), all of them in the same rows, for each row in which one changes is a new line.
 What stands still, and outlines, always keep each row. With more than 64 shapes (`FEW`) the CPU's time goes into the shapes themselves, and then
 - up to twelve rows are taken at a time;
 - if more than 64 of them go round a bend, all do so straight on;
-- what is smaller than 0.15 of its way is left out, for it is hardly seen;
+- what is smaller than 0.15 of its way is left out, for it is hardly seen (`seen.dat` has none of these);
 - turned squares get fewer looks, and one that stays with its way inside 8 x 8 pixels is drawn as that box, as much fainter.
 
 **Outlines (texts) that are there for ten pictures or more** in one size, white or black, are textures, made once at the start (DXT1, 512 texels wide tiles). The first is made for the fraction of a pixel at which
@@ -42,6 +43,20 @@ White over black is one pass, added. Over anything else a second texture takes a
 **A fade of all of the picture** is no pass: it changes the greys of the lines and the light of the textures.
 
 The engine cuts light off to 565; so the lines' greys go from 3 to 253 instead of 0 to 255, which makes the cut a rounding.
+
+## seen.dat: which shapes count
+The player wants it right behind `squares.dat` in memory and gives `shapes_open()` the size of both. Big endian: `ESGV`; the size of the `squares.dat` that it was made from; the number of runs; then 10 bytes a run, in the order of
+their first pictures and in each of those back to front: the first picture, how many, the use, how many of the use's nodes are over by then, the level. 7395 runs for the 7923 uses, 73,962 bytes.
+- A use counts in a picture if, at one of four moments up to the next picture, it has a pixel that nothing opaque hides and that has another colour without it. Soft edges count; but where a still shape lies upon one of its
+  own colour with the same edge, the bit that the edge gets lighter or darker does not, if it is less than a quarter of white.
+- In pictures with more than 64 shapes the ones smaller than 0.15 of their way do not count: the player leaves them out anyway.
+- It is decided for all four moments at once, and with and without the strobes, as the Amiga program leaves them out. While the title's 60 is there all counts, for the program draws over it.
+- The level says how much the use stands out: 1 + 8 log2(1 + pixels x contrast), up to 144; 255: always wanted. It is the most of a run, and of the runs less than a second from it. Small ones side by side stand out together: those within
+  20 pixels that stand out no more than it does count for a quarter each.
+- `shapes_limits` is a list of pictures with a level: what is there in one of these pictures and stands out less is left out, in all of its run, so that nothing goes on and off. The engine has one entry, the end of the city
+  (2968 to 3007) with level 9, one pixel of white on black. AGA (E06) can have its own list with higher levels: 34 is 16 pixels, 41 is 31.
+
+`tests/test_seen.py` draws the film with and without the file, every row and without a limit, at 2790 times of which most lie between two pictures, with the strobes and without them.
 
 ## For the Amiga program (E05)
 - `engine_picture()` works out the lists before anything is known of the engine; `engine_run()` finds out at its end if the engine stops (0: it did not). Look that the engine is there and works before the first picture, so that no

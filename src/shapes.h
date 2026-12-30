@@ -8,6 +8,7 @@ enum { UPRIGHT = 1, OPAQUE = 2, BLUR = 4, FADES = 8, TURNS = 16, ADDS = 32, BITM
 
 INLINE float least(float a, float b) { return a < b ? a : b; }
 INLINE float most(float a, float b) { return a > b ? a : b; }
+INLINE float length(float x, float y) { return __builtin_fabsf(x) + __builtin_fabsf(y); }
 INLINE int down(float x) { const int i = (int)x; return i - (i > x); }  /* the whole number below it */
 INLINE int up(float x) { return -down(-x); }
 
@@ -48,6 +49,8 @@ void shapes_fifty(void);                /* after that the 60 of "60 FPS version"
 int shapes_at(float time);              /* what is there at this time, in 1/60 s: gives how many in shown */
 int shape_hides(const Shown *s);        /* nothing under it can be seen */
 int shape_covers(const Shown *s, const Shown *under);        /* nor anything of that one */
+enum { MANY = 64 };                     /* with more shapes than that there is no time for all that can be seen */
+int shape_faint(const Shown *s);        /* so small for its way that it is hardly seen on it */
 /* An outline that is white or black, and upright: its size when it is first, in pixels, and for how many pictures it is there in that size; the longest ways across and down while the shutter is open; and
    where it stands the longest */
 typedef struct { float w, h, dx, dy, x, y; int pictures; } Moves;

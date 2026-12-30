@@ -252,10 +252,10 @@ static int as_texture(int k, int n)
 }
 /* The shapes are lines, and what is a texture or has a colour is drawn over them. shortcut: no line lies over a bitmap or a colour but one that is all over the picture, and what has a colour is a whole
    rectangle; make check sees it if a film has others */
-/* the end of the city is all that takes more than 1/20 s with all its shapes: what stands out less than two pixels of white on black is left out */
+/* the end of the city is all that takes more than 1/20 s with all its shapes: what stands out less than a pixel of white on black is left out */
 static const Limit limits[] = {
 #ifndef EXACT
-	{ 2968, 3008, 14 },
+	{ 2968, 3008, 9 },
 #endif
 	{ 0 } };
 void engine_picture(float time, u32 at, int pitch)
