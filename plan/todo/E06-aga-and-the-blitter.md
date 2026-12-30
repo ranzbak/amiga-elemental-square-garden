@@ -12,6 +12,13 @@ Worked out, not measured:
 - What is large costs the blitter: one bitplane of 640x360 is 8 ms (design.md), so it should fill only what changed.
 - The city has up to 960 shapes: a list of all would be too long. Of what makes a difference (up to about 285) it is 26 KB, 3.7 ms to write and 7.4 ms for the copper to read. Otherwise the CPU draws there.
 
+## Fewer pixels, fewer shapes (Paul, 2026-12-30)
+AGA has a lower resolution than RTG: 320x180 to begin with, as Masagin has. The figures above for whole planes are for 640x360: at 320x180 a plane is 7200 bytes, 2 ms for the blitter in place of 8.
+- **Merge shapes on the PC:** at half the resolution many edges fall on the same pixel. Squares of one colour that touch, overlap, or have less than a pixel between them become one rectangle, as long as they stand still or move together. Rows of crumbs on the ground can become a strip.
+- A gap that the eye sees as a line between two squares stays: judged by the picture at 320x180, against the film made as small, not by the shapes.
+- The limit for small shapes is for these pixels: 9 at 640x360 are about 2 here.
+- To count first, for each part of the film: rectangles a picture before and after merging, and how many of the changed pixels they are.
+
 To solve:
 - The copper starts again at each vertical blank, also in the middle of the blits. Plain fills may be done twice without harm: so the list is in blocks, each one first makes itself the place where the copper starts again, and has the display's registers in it. Blits that read what is there (XOR, OR with soft edges) may not be done twice.
 - The end of a list: a last blit's end must be known before the buffer is shown. The list itself can switch the bitplane pointers or ask for one copper interrupt.
