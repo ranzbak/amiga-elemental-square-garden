@@ -61,9 +61,50 @@ their first pictures and in each of those back to front: the first picture, how 
 ## For the Amiga program (E05)
 - `engine_picture()` works out the lists before anything is known of the engine; `engine_run()` finds out at its end if the engine stops (0: it did not). Look that the engine is there and works before the first picture, so that no
   lists are made that nobody draws (Masagin's board run, 2026-12-29).
+- `seen.dat` belongs beside `squares.dat` on the card; the program loads both (`film_load()` in `src/amiga.c`) and goes without it, slower.
 - With P96 on this board `ChangeScreenBuffer` waits for nothing (the same board run). So with three buffers, wait until 20 ms after the flip before the last one, and only then draw into the next buffer. This rule is not proven on the board yet.
 - `engine_open()` makes 12.1 MB of textures. Simulated: outline 4 (199 KB) 20.2 M clocks, photo 400 (186 KB) 11.0 M. By size that is about 8 s for all of them at 113.44 MHz. If that is too long the converter can store them ready made.
 
+## What a picture costs
+Millions of clocks (113.44 a second; 2.27 are 1/50 s, 5.67 are 1/20 s): half of the pictures cost less than the first figure, 95 % less than the second, the third is the worst. `tools/costs.py build/play build/film.dat tools/bench/clocks.txt` makes the table.
+
+| part | pictures | engine | CPU | both | worst at | % within 1/50 s | the same, CPU x 1.22 | % within 1/20 s, CPU x 1.22 |
+|---|---|---|---|---|---|---|---|---|
+| logo, titles | 0-424 | 0.56 / 0.62 / 0.96 | 0.06 / 0.09 / 3.86 | 0.61 / 0.75 / 4.39 | 422 | 98.6 | 98.6 | 100.0 |
+| boxes | 425-1349 | 0.46 / 0.52 / 0.56 | 0.17 / 1.03 / 2.67 | 0.63 / 1.55 / 3.15 | 425 | 99.9 | 99.7 | 100.0 |
+| bowling ball | 1350-1882 | 0.47 / 0.61 / 0.63 | 0.96 / 1.83 / 2.59 | 1.42 / 2.40 / 3.17 | 1701 | 93.2 | 84.2 | 100.0 |
+| four squares | 1883-2190 | 0.44 / 0.54 / 1.23 | 0.04 / 1.28 / 3.08 | 0.51 / 1.82 / 4.11 | 2155 | 96.8 | 95.8 | 100.0 |
+| wave of squares | 2191-2255 | 0.50 / 0.54 / 0.57 | 1.08 / 1.66 / 1.72 | 1.59 / 2.16 / 2.22 | 2237 | 100.0 | 80.0 | 100.0 |
+| rolling boxes | 2256-2695 | 0.46 / 0.61 / 1.10 | 0.59 / 1.98 / 3.64 | 1.05 / 2.61 / 4.74 | 2665 | 93.4 | 91.8 | 100.0 |
+| city | 2696-3019 | 0.61 / 0.79 / 1.54 | 1.87 / 2.92 / 4.90 | 2.48 / 3.60 / 6.10 | 2875 | 40.7 | 26.9 | 98.8 |
+| big box | 3020-3441 | 0.41 / 0.51 / 0.52 | 0.27 / 2.08 / 2.18 | 0.69 / 2.57 / 2.70 | 3256 | 84.6 | 68.2 | 100.0 |
+| grid of squares | 3442-3571 | 0.63 / 0.80 / 0.80 | 0.27 / 0.47 / 0.47 | 0.90 / 1.27 / 1.27 | 3498 | 100.0 | 100.0 | 100.0 |
+| squares in squares | 3572-3758 | 0.53 / 0.61 / 0.61 | 0.20 / 2.35 / 2.35 | 0.73 / 2.95 / 2.95 | 3746 | 84.5 | 80.2 | 100.0 |
+| photos | 3759-3872 | 0.86 / 1.36 / 1.81 | 0.01 / 0.02 / 2.36 | 0.87 / 1.37 / 3.44 | 3760 | 97.4 | 97.4 | 100.0 |
+| corridor | 3873-3986 | 0.70 / 0.79 / 0.82 | 0.56 / 2.31 / 3.09 | 1.35 / 3.07 / 3.81 | 3883 | 76.3 | 66.7 | 100.0 |
+| texts | 3987-4530 | 0.54 / 1.09 / 1.35 | 0.01 / 1.49 / 3.83 | 0.58 / 2.01 / 4.29 | 4328 | 97.2 | 94.7 | 100.0 |
+| cheese | 4531-4744 | 0.42 / 1.51 / 1.51 | 0.02 / 0.08 / 0.08 | 0.45 / 1.59 / 1.59 | 4655 | 100.0 | 100.0 | 100.0 |
+| whole film | 0-4744 | 0.47 / 0.86 / 1.81 | 0.15 / 2.06 / 4.90 | 0.69 / 2.63 / 6.10 | 2875 | 91.3 | 86.7 | 99.9 |
+
+- **Measured on the board:** what a span costs (Masagin's CardCost), 24 clocks more for its registers (the engine's time per part in Garden's STATS against the spans' own), and that lists take 1.22 times as long as simulated (Masagin). Not measured: spans under 8 pixels, short
+  ones that are added or multiplied, and the light's change along a span; the model takes them to be as the others.
+- **Counted:** the spans of all 4745 pictures.
+- **Simulated:** the CPU's clocks for the 44 pictures of `tools/bench/clocks.txt`, on the core in RTL with the board's memory (28 clocks to the first beat), each after the picture before it. The dearest ones by all counts are among them.
+- **Fitted:** the CPU's clocks for all others, a sum over counts that is off by 9 % in the middle and by up to 30 % for the 44.
+- With CPU x 1.22, four single pictures take more than 1/20 s, and none more than 1/15 s: 2835, 2875, 2909 and 2915 (6.1 to 7.1 M), each a jump in the city, where all of up to 460 shapes begin a new way at once and are blurred over half of the picture.
+- Garden on the board before `seen.dat` (commit 2e29572, 2026-12-30, 3773 pictures in the whole film): 47.6 pictures a second, lists 5.7 ms and engine 4.8 ms a picture, 12 pictures over 1/20 s, 3 over 1/15 s, the slowest 70.8 ms at 49.7 s. Simulated then and now: 2989 8.02 and 3.58 M,
+  2254 5.72 and about 1.4 M, 3759 4.61 and 2.12 M. The build with `seen.dat` has not been on the board.
+
+## How near it is to the film
+`make check` compares all 4745 pictures with the film: mean difference 0.551 of 255 (the exact drawing on the PC: 0.310), 75 pictures with more than 1 % of the picture off by more than a pixel. `tools/check.py` lists them with the reasons:
+- 28 in the city's jumps (2723-2930), at worst 15.8 % (2915), and 2669, 3002: many fast shapes, see "Fast shapes in full pictures".
+- 15 where the exact drawing misses it, too: 1889-1890, a composition that turns 90 degrees in one picture (42.6 %); 3759-3761, a photo's Unsharp Mask while it fades in (31 %); blur that is denser at one end.
+- 23 with quick texts (325-327, 4166-4171, 4222-4232, 4293-4295, 4321-4322; at worst 4.2 %): textures blurred by the nearest of some sizes.
+- 7 with fast shapes at a few rows at a time (2151, 2156, 3880-3889; at worst 3.8 %).
+
+The 68k's code gives the PC's pictures to the pixel in 71 pictures all over the film, and stores nothing but the engine's registers while the engine works (`tools/enginecheck.py`).
+
 ## Not tried
-In the slowest pictures (jumps in the city) the CPU's lists take most of the time and the engine has room left. The engine could get blurred shapes one over the other, back to front, instead of one line made of all.
-But Maggie 3D has no mix of old and new: each soft edge would be two passes (a multiply and an add) of short spans, and working out where the blurred edges are, a third of the CPU's time or more there (picture 2875), would stay.
+- The jumps: at a time between the last picture before a jump and the first one after it the shapes' ways are a mix of both, so `seen.dat` has to keep shapes that are too faint to see in the jump itself. If the player held such a picture's time to a whole one,
+  2875 could do without 285 of its 409 shapes and 2915 without 354 of 462.
+- The engine could get blurred shapes one over the other, back to front, instead of one line made of all. But Maggie 3D has no mix of old and new: each soft edge would be two passes (a multiply and an add) of short spans.
