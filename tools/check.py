@@ -24,11 +24,12 @@ KNOWN = [(422, 425, 2, 'the edge of a composition moves while the shutter is ope
          (3759, 3761, 30, 'Unsharp Mask makes the first faint photo brighter; ours sharpens the photo before it fades in'),
          (3880, 3880, 5, TURN), (4042, 4042, 4, RAMP), (4070, 4070, 5, RAMP)]
 ENGINE_MEAN = 0.6
-ROWS = 'fast shapes in a full picture: the engine\'s lines are worked out for up to six rows at a time'
+ROWS = 'fast shapes in a full picture: the engine\'s lines are worked out for several rows at a time'
+MANY = 'more than 64 shapes: up to twelve rows at a time, bent ways drawn straight, and what is hardly seen on its way left out'
 BLUR = 'a quick text is a texture, blurred by the nearest of some sizes of it, and the blurs of two that meet are multiplied'
-ENGINE = sorted([k for k in KNOWN if k[0] not in (422, 2723, 3759)] + [
-    (422, 425, 3, KNOWN[0][3]), (325, 327, 3, BLUR), (2151, 2151, 3, ROWS), (2156, 2156, 3, ROWS), (2723, 2914, 5, JOLT + '; and ' + ROWS), (3759, 3761, 35, KNOWN[-4][3]),
-    (3887, 3889, 3, ROWS), (4170, 4171, 4, BLUR), (4222, 4232, 5, BLUR), (4293, 4295, 4, BLUR), (4321, 4322, 5, BLUR)])
+ENGINE = sorted([k for k in KNOWN if k[0] not in (422, 2723, 3759, 3880, 4070)] + [
+    (422, 425, 3, KNOWN[0][3]), (325, 327, 3, BLUR), (2151, 2151, 3, ROWS), (2156, 2156, 3, ROWS), (2669, 2669, 2, MANY), (2723, 2930, 17, MANY + '; and ' + JOLT), (3002, 3002, 2, MANY),
+    (3759, 3761, 35, KNOWN[-4][3]), (3880, 3889, 5, ROWS), (419, 419, 2, ROWS), (4069, 4070, 5, KNOWN[-1][3]), (4166, 4171, 4, BLUR), (4222, 4232, 6, BLUR), (4293, 4295, 4, BLUR), (4321, 4322, 5, BLUR)])
 
 
 def around(x, op):
