@@ -26,7 +26,10 @@ build/seen: tools/seen.c src/shapes.c src/shapes.h | build
 	gcc -O3 -march=native -DHOST -fno-math-errno -Wall -Wextra -Wno-parentheses -Wno-unused-function -o $@ $< -lm
 build/seen.dat: build/seen build/squares.dat
 	nice -n 19 $^ $@
-# both, as the player has them in memory
+# the bitmaps for AGA
+build/aga.dat: tools/agadat.py build/squares.dat
+	OPENBLAS_NUM_THREADS=2 $(PYTHON) $^ $@
+# squares.dat and seen.dat, as the player has them in memory
 build/film.dat: build/squares.dat build/seen.dat
 	cat $^ > $@
 
@@ -65,7 +68,7 @@ build/Garden: build/garden.elf
 	@! $(CROSS)objdump -d $< | grep -E '$(BAD)' || { echo "$<: not for a 68060"; false; }
 	@! $(CROSS)objdump -r $< | grep R_68K_PC32 || { echo "$<: a jump that elf2hunk breaks"; false; }
 	$(TOOLS)/elf2hunk $< $@ > /dev/null
-build/garden.elf: src/amiga.c src/shapes.c src/lines.c src/engine.c $(wildcard src/*.h) | build
+build/garden.elf: src/amiga.c src/shapes.c src/lines.c src/engine.c src/aga.c src/shapes_half.c src/lines_half.c $(wildcard src/*.h) | build
 	$(CROSS)gcc $(M68K) -Wall -Wextra -Wno-parentheses -Wno-pointer-sign -Wno-volatile-register-var -Wno-array-bounds -Werror -g -flto -flto-partition=one -fwhole-program \
 	  -Wl,--emit-relocs,-Ttext=0 $(filter %.c,$^) -o $@
 # the film's own track: it is the authors', as squares.dat is, and stays out of git
@@ -78,9 +81,9 @@ build/garden.snd: build/mkmusic build/garden.pcm
 build/Garden.info: tools/mkicon.py | build
 	$(PYTHON) $< build
 dist: build/garden.zip
-build/garden.zip: build/Garden build/squares.dat build/seen.dat build/garden.snd build/Garden.info src/ReadMe
+build/garden.zip: build/Garden build/squares.dat build/seen.dat build/aga.dat build/garden.snd build/Garden.info src/ReadMe
 	rm -rf build/dist $@; mkdir -p build/dist/Garden
-	cp build/Garden build/squares.dat build/seen.dat build/garden.snd build/Garden.info src/ReadMe build/dist/Garden
+	cp build/Garden build/squares.dat build/seen.dat build/aga.dat build/garden.snd build/Garden.info src/ReadMe build/dist/Garden
 	cp build/Drawer.info build/dist/Garden.info
 	cd build/dist && nice -n 19 zip -qrX ../garden.zip Garden Garden.info
 build/corner_test: tests/corner_test.c src/lines.c src/lines.h src/shapes.h | build

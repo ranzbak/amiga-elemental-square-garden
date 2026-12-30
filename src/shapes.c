@@ -100,6 +100,7 @@ enum { SIXTY = 2, STROKES = 24 };
 static Shown stroke[STROKES]; static Place stroke_at[STROKES]; static int nstrokes;
 static void pen(float x, float y, float to_x, float to_y, float wide, u32 colour)      /* in pixels of 640x360 */
 {
+	const float half = W / 640.f; x *= half; y *= half; to_x *= half; to_y *= half; wide *= half;
 	const float dx = to_x - x, dy = to_y - y, by = wide / __builtin_sqrtf(dx * dx + dy * dy), a = dx * by, b = dy * by;      /* a, b: as long as the pen is wide */
 	Place *const p = stroke_at + nstrokes; Shown *const s = stroke + nstrokes++;
 	p->a = dx + a * .3f; p->b = dy + b * .3f; p->c = -b; p->d = a; p->x = x - a * .15f + b * .5f; p->y = y - b * .15f - a * .5f;

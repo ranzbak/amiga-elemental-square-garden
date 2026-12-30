@@ -11,7 +11,7 @@ _Static_assert((int)COLUMN == (int)AGA_CELL && (int)W == (int)AGA_W && (int)H ==
 #define DEPTH 5
 #endif
 enum { GREYS = 1 << DEPTH };
-static u8 greys[GREYS], level[256];             /* the palette's, and which of them is the nearest to each grey */
+static u8 greys[GREYS], level[256];             /* the palette's from 1 on, and which of them is the nearest to each grey. Colour 0 is the screen around the picture, and stays black */
 static Buffer *to_;
 
 /* ------------------------------------------------------------------ to the planes */
@@ -158,7 +158,7 @@ void aga_picture(float time, Buffer *b)
 		}
 	}
 	depth_is(b, DEPTH); b->bitmaps = 0;
-	for (i = 0; i < GREYS; i++) b->colour[i] = rgb(colour_mix(zero, 1 - greys[i] / 255.f, one, greys[i] / 255.f));
+	b->colour[0] = 0; for (i = 1; i < GREYS; i++) b->colour[i] = rgb(colour_mix(zero, 1 - greys[i] / 255.f, one, greys[i] / 255.f));
 	lines_draw(shown + first, last - first, 0, FULL, to_planes);
 	for (i = 0; i < AGA_CELLS; i++) close_(i, H);
 }
@@ -166,10 +166,11 @@ void aga_picture(float time, Buffer *b)
 /* The palette's greys: even steps, but for the two that whole squares have in the film */
 static void greys_open(void)
 {
+	enum { STEPS = GREYS - 2 };
 	static const u8 exact[] = { 0x47, 0xb2 }; int i, k;
-	for (i = 0; i < GREYS; i++) greys[i] = (i * 255 + (GREYS - 1) / 2) / (GREYS - 1);
-	for (k = 0; k < 2; k++) greys[(exact[k] * (GREYS - 1) + 127) / 255] = exact[k];
-	for (i = k = 0; i < 256; i++) { while (k < GREYS - 1 && greys[k + 1] - i <= i - greys[k]) k++; level[i] = k; }
+	for (i = 1; i < GREYS; i++) greys[i] = ((i - 1) * 255 + STEPS / 2) / STEPS;
+	for (k = 0; k < 2; k++) greys[1 + (exact[k] * STEPS + 127) / 255] = exact[k];
+	for (i = 0, k = 1; i < 256; i++) { while (k < GREYS - 1 && greys[k + 1] - i <= i - greys[k]) k++; level[i] = k; }
 }
 void aga_buffer(Buffer *b)
 {
