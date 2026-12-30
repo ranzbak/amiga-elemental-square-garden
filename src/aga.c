@@ -1,0 +1,181 @@
+/* The film for AGA: the lines of shapes become bitplanes, 32 pixels at a time, and only the longs that this buffer does not show yet go to chip RAM. Fades of all of the picture, its red and the way from one
+   bitmap to another are palettes, wherever that can be. docs/aga.md */
+#include "half.h"
+#include "aga.h"
+#include "lines.h"
+#include "c2p.h"
+void *memset(void *, int, unsigned long); void *memcpy(void *, const void *, unsigned long);
+_Static_assert((int)COLUMN == (int)AGA_CELL && (int)W == (int)AGA_W && (int)H == (int)AGA_H, "a column of the lines is a long of a plane");
+
+#ifndef DEPTH
+#define DEPTH 5
+#endif
+enum { GREYS = 1 << DEPTH };
+static u8 greys[GREYS], level[256];             /* the palette's, and which of them is the nearest to each grey */
+static Buffer *to_;
+
+/* ------------------------------------------------------------------ to the planes */
+/* code: as in was */
+INLINE void put(int cell, int y, const u32 *d, u32 code, int depth)
+{
+	u32 *const was = to_->was + y * AGA_CELLS + cell, old = *was; const int at = y * to_->pitch + cell; int i;
+	if (old == code) return;
+	*was = code;
+	for (i = 0; i < depth; i++) if ((old | code) >= AGA_NEW || (old ^ code) >> i & 1) { to_->plane[i][at] = d[i]; to_->longs++; }
+}
+/* of longs that are not all of one colour; the upper bit tells it from a colour */
+INLINE u32 hash(const u32 *d, int depth) { u32 h = 0; int i; for (i = 0; i < depth; i++) h = (h ^ d[i]) * 0x9e3779b1 + (h >> 15); return h | 0x80000000; }
+INLINE void planes_of(u32 *d, u32 *to) { int i; c2p32(d); for (i = 0; i < 8; i++) to[c2p_plane[i]] = d[i]; }
+
+static struct { u32 d[8], code; int from; } open_[AGA_CELLS];         /* the last lines of each column, and their first row */
+static void close_(int cell, int y) { int i; for (i = open_[cell].from; i < y; i++) put(cell, i, open_[cell].d, open_[cell].code, DEPTH); }
+/* the greys of a column of the lines */
+INLINE int bytes(const Point *p, int x, u8 *to, const u8 *table)
+{
+	const int end = x + COLUMN;
+	if (p[1].x >= end * PIXEL && p->v == p[1].v) return 1;
+	for (; x < end; p++) {
+		int next = p[1].x + PIXEL / 2 - 1 >> 8, v = p->v;
+		if (next > end) next = end;
+		if (next <= x) continue;
+		if (v == p[1].v) { const int c = table[v >> 8]; do *to++ = c; while (++x < next); }
+		else {
+			const int by = steep(p[1].v - v, p[1].x - p->x) >> 6;
+			v += by * (x * PIXEL + PIXEL / 2 - p->x) >> 8;
+			do { *to++ = table[v >> 8 & 255]; v += by; } while (++x < next);
+		}
+	}
+	return 0;
+}
+static void to_planes(const Point *p, int x, int y)
+{
+	const int cell = x / COLUMN; union { u8 b[COLUMN]; u32 l[8]; } c; int i;
+	close_(cell, y); open_[cell].from = y;
+	if (bytes(p, x, c.b, level)) { const int k = level[p->v >> 8]; for (i = 0; i < DEPTH; i++) open_[cell].d[i] = -(k >> i & 1); open_[cell].code = k; return; }
+#ifdef HOST
+	for (i = 0; i < 8; i++) c.l[i] = u4(c.b + 4 * i);
+#endif
+	planes_of(c.l, open_[cell].d); open_[cell].code = hash(open_[cell].d, DEPTH);
+}
+
+/* ------------------------------------------------------------------ bitmaps */
+/* In aga.dat, each with 24 bytes: the shape; if it fades over another one its number, for which the same pixels have colours too; the rectangle; where its pixels, colours and those of the other one are. A grey
+   one has its greys as pixels. The canvas has a byte a pixel */
+static const u8 *bitmaps; static int nbitmaps; static u8 *canvas;
+static const u8 *bitmap(int shape) { int i; for (i = 0; i < nbitmaps; i++) if ((int)u2(bitmaps + 12 + 24 * i) == shape) return bitmaps + 12 + 24 * i; return 0; }
+int aga_bitmaps(const void *dat, u32 size, void *room)
+{
+	int i; const u8 *const p = dat;
+	bitmaps = p; canvas = room;
+	if (size < 12 || u4(p) != 0x45534741 || u4(p + 4) != u4(film + 44)) return 0;
+	nbitmaps = u4(p + 8);
+	if (12 + 24 * nbitmaps > (int)size) return 0;
+	for (i = 0; i < nbitmaps; i++) {
+		const u8 *const b = p + 12 + 24 * i;
+		if (u2(b + 4) + u2(b + 8) > W || u2(b + 6) + u2(b + 10) > H || u4(b + 12) + u2(b + 8) * u2(b + 10) > size || u4(b + 16) + 1024 > size || u4(b + 20) + 1024 > size) return 0;
+	}
+	return 1;
+}
+static void copy_down(int cell, int y) { int i; for (i = open_[cell].from + 1; i < y; i++) memcpy(canvas + i * W + cell * COLUMN, canvas + open_[cell].from * W + cell * COLUMN, COLUMN); }
+static void to_bytes(const Point *p, int x, int y)
+{
+	static u8 same[256]; u8 *const to = canvas + y * W + x; int i;
+	if (!same[1]) for (i = 0; i < 256; i++) same[i] = i;
+	copy_down(x / COLUMN, y); open_[x / COLUMN].from = y;
+	if (bytes(p, x, to, same)) memset(to, p->v >> 8, COLUMN);
+}
+/* over what the canvas has, so much of 256 */
+static void lay_bitmap(const u8 *b, int part)
+{
+	const u8 *from = (const u8 *)bitmaps + u4(b + 12); const int n = u2(b + 8); u8 *to = canvas + u2(b + 6) * W + u2(b + 4); int rows = u2(b + 10), x;
+	for (; rows--; from += n, to += W) {
+		if (part == 256) { memcpy(to, from, n); continue; }
+		for (x = 0; x < n; x += 4) {            /* it is as wide as the picture: aga_bitmaps() */
+			const u32 p = *(const u32 *)(from + x), q = *(u32 *)(to + x), low = 0xff00ff;
+			*(u32 *)(to + x) = ((p & low) * part + (q & low) * (256 - part) + 0x800080 >> 8 & low) | ((p >> 8 & low) * part + (q >> 8 & low) * (256 - part) + 0x800080 & ~low);
+		}
+	}
+}
+static void canvas_to_planes(void)
+{
+	const u8 *from = canvas; int x, y, i;
+	for (y = 0; y < H; y++) for (x = 0; x < AGA_CELLS; x++) {
+		u32 d[8], to[8];
+		for (i = 0; i < 8; i++, from += 4) d[i] = u4(from);
+		planes_of(d, to); put(x, y, to, hash(to, 8), 8);
+	}
+}
+
+/* ------------------------------------------------------------------ a picture */
+/* where it has another depth than before nothing is known of the planes that are new */
+static void depth_is(Buffer *b, int depth) { int i; if (b->depth != depth) for (i = 0; i < AGA_CELLS * H; i++) b->was[i] = AGA_NEW; b->depth = depth; b->colours = 1 << depth; }
+typedef struct { float r, g, b; } Colour;
+INLINE Colour colour_of(u32 c) { const Colour k = { c >> 16 & 255, c >> 8 & 255, c & 255 }; return k; }
+INLINE Colour colour_mix(Colour a, float part_a, Colour b, float part_b) { const Colour k = { a.r * part_a + b.r * part_b, a.g * part_a + b.g * part_b, a.b * part_a + b.b * part_b }; return k; }
+INLINE u32 rgb(Colour c) { return (u32)(int)(least(c.r, 255) + .5f) << 16 | (int)(least(c.g, 255) + .5f) << 8 | (int)(least(c.b, 255) + .5f); }
+INLINE int grey(const Shown *s) { return !((s->colour >> 8 ^ s->colour) & 0xffff); }
+static int all_over(const Shown *a) { return a->upright && a->places == 1 && !(a->flags & BITMAP) && a->x0 <= 0 && a->x1 >= W && a->y0 <= 0 && a->y1 >= H; }
+
+/* The bitmaps from shown[first] on, and the lines of what is under them. shortcut: nothing lies over them, those with colours that fade are over one more at most, and a grey one that fades is all over the
+   picture; tools/check.py sees it if a film has others */
+static void bitmaps_picture(Buffer *b, int first, int n)
+{
+	enum { MOST = 16, FAINT_PART = 3 };     /* parts are of 256, and less than that is not seen */
+	const u8 *layer[MOST], *top, *colours; int part[MOST], number[MOST], i, m = 0, lines = first; u32 stamp = 1;
+	for (i = first; i < n; i++) {
+		const Shown *const s = shown[i]; const int p = (int)(s->fade * 256 + .5f); const u8 *const l = s->flags & BITMAP && p >= FAINT_PART ? bitmap(s->number) : 0;
+		if (!l || m == MOST) continue;
+		if (p == 256 && u2(l + 8) == W && u2(l + 10) == H) m = lines = 0;
+		layer[m] = l; part[m] = p; number[m++] = s->number;
+	}
+	if (!m) return;
+	top = layer[m - 1]; colours = bitmaps + u4(top + 16); depth_is(b, 8);
+	if (part[m - 1] < 256 && u2(top + 2)) {         /* it has what is under it, too: only the colours fade */
+		const u8 *const others = bitmaps + u4(top + 20); const float f = part[m - 1] / 256.f, g = m > 1 && number[m - 2] == (int)u2(top + 2) ? part[m - 2] / 256.f * (1 - f) : 0;
+		for (i = 0; i < 256; i++) b->colour[i] = rgb(colour_mix(colour_of(u4(colours + 4 * i)), f, colour_of(u4(others + 4 * i)), g));
+		layer[0] = top; part[0] = 256; number[0] = number[m - 1]; m = 1; lines = 0;
+	} else for (i = 0; i < 256; i++) b->colour[i] = u4(colours + 4 * i);
+	for (i = 0; i < m; i++) stamp = stamp * 1009 + number[i] * 256 + part[i];
+	if (lines) stamp = 0;
+	else if (stamp == b->bitmaps) return;
+	b->bitmaps = stamp;
+	if (lines) { lines_draw(shown, lines, 0, FULL, to_bytes); for (i = 0; i < AGA_CELLS; i++) copy_down(i, H); }
+	else if (part[0] < 256) memset(canvas, 0, AGA_CANVAS);
+	for (i = 0; i < m; i++) lay_bitmap(layer[i], part[i]);
+	canvas_to_planes();
+}
+void aga_picture(float time, Buffer *b)
+{
+	const int n = shapes_at(time); int i, first = 0, last = n; Colour zero = { 0, 0, 0 }, one = { 255, 255, 255 };
+	to_ = b; b->longs = 0;
+	if (shown_others) {
+		for (i = 0; i < n; i++) if (shown[i]->flags & BITMAP) { bitmaps_picture(b, i, n); return; }
+		if (n && !grey(shown[0]) && shape_hides(shown[0])) zero = colour_of(shown[first++]->colour);            /* what has a colour is all over the picture: then it is another black */
+		while (last > first && all_over(shown[last - 1])) last--;               /* what is over all of it at last only changes the colours */
+		for (i = last; i < n; i++) {
+			const Shown *const s = shown[i]; const Colour c = colour_of(s->colour); const float left = s->flags & ADDS ? 1 : 1 - s->fade;
+			zero = colour_mix(zero, left, c, s->fade); one = colour_mix(one, left, c, s->fade);
+		}
+	}
+	depth_is(b, DEPTH); b->bitmaps = 0;
+	for (i = 0; i < GREYS; i++) b->colour[i] = rgb(colour_mix(zero, 1 - greys[i] / 255.f, one, greys[i] / 255.f));
+	lines_draw(shown + first, last - first, 0, FULL, to_planes);
+	for (i = 0; i < AGA_CELLS; i++) close_(i, H);
+}
+
+/* The palette's greys: even steps, but for the two that whole squares have in the film */
+static void greys_open(void)
+{
+	static const u8 exact[] = { 0x47, 0xb2 }; int i, k;
+	for (i = 0; i < GREYS; i++) greys[i] = (i * 255 + (GREYS - 1) / 2) / (GREYS - 1);
+	for (k = 0; k < 2; k++) greys[(exact[k] * (GREYS - 1) + 127) / 255] = exact[k];
+	for (i = k = 0; i < 256; i++) { while (k < GREYS - 1 && greys[k + 1] - i <= i - greys[k]) k++; level[i] = k; }
+}
+void aga_buffer(Buffer *b)
+{
+	int i, y, x;
+	greys_open();
+	for (y = 0; y < H; y++) for (i = 0; i < 8; i++) for (x = 0; x < AGA_CELLS; x++) b->plane[i][y * b->pitch + x] = 0;
+	for (i = 0; i < AGA_CELLS * H; i++) b->was[i] = 0;
+	b->bitmaps = 0; b->depth = DEPTH;
+}

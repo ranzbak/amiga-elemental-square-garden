@@ -361,7 +361,7 @@ static void covers_row(Track *t, int y)
 		sweep(a->at, a->at + (bent ? 1 : a->places - 1), y, rows, bent ? h * a->bend : h); if (bent) sweep(a->at + 1, a->at + 2, y, rows, h * (1 - a->bend));
 	} else if (t->kind == TURNED) m = turned(look + t->first, t->looks, y, rows, now);
 	else { cross(t, y); now = covers + ncovers; if (ncovers + 4 * nramps > MOSTCOVERS) nramps = 0; }
-	if (nramps && !m) { m = sum_up(now); if (now != t->own) ncovers += m; }
+	if (nramps && !m) { m = sum_up(now); if (t->kind == OUTLINE) ncovers += m; }
 	if (m) {
 		x[0] = now[0].x; x[3] = now[m - 1].x;
 		if (m == 4 && now[1].c == now[2].c) { c = now[1].c; x[1] = now[1].x; x[2] = now[2].x; now = 0; }
