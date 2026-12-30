@@ -151,8 +151,8 @@ static void bitmaps_picture(Buffer *b, int first, int n)
    For the lines each row of a blur like that is another one, and it needs many copies. So the outline is drawn once, still, and each pixel becomes the sum over those above it, which is exact. It is kept for the
    next pictures and for the other lines of a text that are like it */
 #define FALLS 3.f                               /* pixels: from here on one alone is worth it, too */
-enum { STILLS = 16, ROOM = 16384, SMOOTH = 5 };        /* a picture of the text that falls in needs up to eight still ones and eight blurred ones */
-static struct { Place at; int number, quarter, blur, rows, last; } still[STILLS]; static u8 still_pixels[STILLS][ROOM]; static int turn;
+enum { STILLS = 16, ROOM = 16384, SMOOTH = 3 };        /* a picture of the text that falls in needs up to eight still ones and eight blurred ones */
+static struct { Place at; int number, quarter, blur, rows, last; } still[STILLS]; static u8 still_pixels[STILLS][ROOM]; static int turn, made, waits;
 INLINE int near(float a, float b) { return __builtin_fabsf(a - b) < .05f; }
 INLINE int in_place(const Place *p, const Place *q) { return near(p->x, q->x) && near(p->a, q->a) && near(p->b, q->b) && near(p->c, q->c) && near(p->d, q->d); }
 static int left_of(const Shown *s) { return s->x0 < 4 ? 0 : (int)s->x0 - 1 & ~3; }
@@ -164,13 +164,17 @@ static int falls(const Shown *s)
 }
 static int apart(const Shown *s, const Shown *t) { return s->x1 <= t->x0 || t->x1 <= s->x0 || s->y1 <= t->y0 || t->y1 <= s->y0; }
 /* How much s covers, of 255, from left_of() to right_of(), if the top of its box is so many quarters of a pixel below a row, and it goes down so many rows from there; -1 quarters: any will do. Gives its number
-   in still */
+   in still. To draw one takes 0.7 M clocks, so a picture gets one of an outline that is there at another quarter; the other lines take what is there, up to half a row off, and waits says so */
 static int still_of(const Shown *s, int quarter, int blur)
 {
 	const Shown *list; Shown one = *s; Place at = *s->at; u8 *const keep = canvas; static u8 room[AGA_CANVAS] __attribute__((aligned(4)));
-	const float high = s->y1 - s->y0 - __builtin_fabsf(way_of(s)); const int x0 = left_of(s), n = right_of(s) - x0; int i, k, from = 0, rows; float top;
+	const float high = s->y1 - s->y0 - __builtin_fabsf(way_of(s)); const int x0 = left_of(s), n = right_of(s) - x0; int i, k, from = 0, rows, other = -1; float top;
 	turn++;
-	for (i = 0; i < STILLS; i++) if (still[i].number == s->number && (quarter < 0 || still[i].quarter == quarter) && still[i].blur == blur && in_place(&still[i].at, s->at)) { still[i].last = turn; return i; }
+	for (i = 0; i < STILLS; i++) if (still[i].number == s->number && still[i].blur == blur && in_place(&still[i].at, s->at)) {
+		if (quarter < 0 || still[i].quarter == quarter) { still[i].last = turn; return i; }
+		other = i;
+	}
+	if (other >= 0 && !blur && made++) { waits = 1; still[other].last = turn; return other; }
 	if (blur) quarter = still[from = still_of(s, quarter, 0)].quarter; else if (quarter < 0) quarter = 0;
 	top = quarter * .25f; rows = up(top + high) + 1;
 	for (k = 0, i = 1; i < STILLS; i++) if (still[i].last < still[k].last) k = i;
@@ -217,6 +221,7 @@ static int falling_picture(const Shown *const *s, int n)
 {
 	enum { MOST = 32 };
 	const Shown *fast[MOST], *rest[MANY]; int i, j, m = 0, k = 0, x, y, worth = 0;
+	made = waits = 0;
 	if (n > MANY) return 0;
 	for (i = 0; i < n; i++) {
 		if (m < MOST && falls(s[i])) { if (__builtin_fabsf(way_of(s[i])) >= FALLS || m && fast[m - 1]->number == s[i]->number) worth = 1; fast[m++] = s[i]; continue; }
@@ -267,7 +272,7 @@ void aga_picture(float time, Buffer *b)
 	}
 	depth_is(b, DEPTH); b->bitmaps = 0;
 	b->colour[0] = 0; for (i = 1; i < GREYS; i++) b->colour[i] = rgb(colour_mix(zero, 1 - greys[i] / 255.f, one, greys[i] / 255.f));
-	if (falling_picture(shown + first, last - first)) return;
+	if (falling_picture(shown + first, last - first)) { if (waits) b->shapes = 0; return; }
 	lines_draw(shown + first, last - first, 0, FULL, to_planes);
 	for (i = 0; i < AGA_CELLS; i++) close_(i, H);
 }
