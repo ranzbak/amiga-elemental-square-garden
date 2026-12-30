@@ -21,6 +21,15 @@ build/squares.dat: tools/convert.py tools/flatten.py tools/motion.py tools/aep.p
 build/film: tools/film.c | build
 	$(CC) -o $@ $< -lm
 
+# what each shape is worth, so that the player need not draw it all
+build/seen: tools/seen.c src/shapes.c src/shapes.h | build
+	gcc -O3 -march=native -DHOST -fno-math-errno -Wall -Wextra -Wno-parentheses -Wno-unused-function -o $@ $< -lm
+build/seen.dat: build/seen build/squares.dat
+	nice -n 19 $^ $@
+# both, as the player has them in memory
+build/film.dat: build/squares.dat build/seen.dat
+	cat $^ > $@
+
 build/count: tools/count.c tools/film.c | build
 	$(CC) -o $@ $< -lm
 
@@ -28,6 +37,10 @@ build/count: tools/count.c tools/film.c | build
 PLAY = src/shapes.c src/lines.c src/engine.c tools/honig/model.c
 build/play: tools/play.c $(PLAY) $(wildcard src/*.h tools/honig/*.h) | build
 	gcc -g -O2 -DHOST -fno-math-errno -Wall -Wextra -Wno-parentheses -o $@ tools/play.c $(PLAY) -lm
+
+# that draws each row, so that only what is left out can make a difference
+build/play_exact: tools/play.c $(PLAY) $(wildcard src/*.h tools/honig/*.h) | build
+	gcc -O2 -DHOST -DEXACT -fno-math-errno -w -o $@ tools/play.c $(PLAY) -lm
 
 # the 68k's. The Bartman/Abyss "Amiga C/C++" VSCode extension brings the compiler. -malign-int alone makes GCC pass each 32-bit argument in two halves
 TOOLS = $(lastword $(wildcard $(HOME)/.vscode/extensions/bartmanabyss.amiga-debug-*/bin/linux))

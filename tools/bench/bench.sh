@@ -5,7 +5,7 @@
 set -e -o pipefail
 cd "$(dirname "$0")/../.."
 T=$(ls -d ~/.vscode/extensions/bartmanabyss.amiga-debug-*/bin/linux/opt/bin | tail -1)/m68k-amiga-elf-
-sim=$(cat build/sim.path) b=build/bench dat=build/squares.dat
+sim=$(cat build/sim.path) b=build/bench dat=build/film.dat
 mkdir -p $b; export TMPDIR=$PWD/$b; d=$(mktemp -d); trap 'rm -r "$d"' EXIT
 size="-DDATSIZE=$(stat -c %s $dat) -DONLY_WARM=$([ "$PROFILE$WARM" ] && echo 1 || echo 0) ${TEXTURE:+-DTEXTURE=$TEXTURE}"
 gcc -O2 -DHOST -fno-math-errno "-DTIMES=$1" $size -Wno-parentheses tools/bench/main.c src/shapes.c src/lines.c tools/honig/model.c -lm -o "$d/host"

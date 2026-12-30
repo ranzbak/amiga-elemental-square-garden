@@ -7,7 +7,13 @@ enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define FAINT .15f                      /* of its way: a shape that is smaller is left out if there are more shapes than FEW */
 #define SMALL 8.f                       /* pixels: a turned square whose box with its way is no larger is drawn as that box, as much fainter, if there are more shapes than FEW */
 #define THIN .4f                        /* or this much of its shorter side, for else there are stripes; but not if there are more shapes than FEW: the time is worth more for rows then */
-enum { MOSTCOPIES = 3, MOSTCORNERS = 1024, WORK = 1700, MOSTROWS = 6, SLIGHT = ONE / 256, FEW = 64, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
+enum { MOSTCOPIES = 3, MOSTCORNERS = 1024, MOSTROWS = 6, SLIGHT = ONE / 256, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
+
+#ifdef EXACT                            /* for tests/test_seen.py: every row and every look, whatever it costs */
+enum { WORK = 1 << 28, FEW = 1 << 28 };
+#else
+enum { WORK = 1700, FEW = 64 };
+#endif
 
 /* A shape along a line: each ramp adds h from x0 to x1, and the sum is how much it covers there, of ONE */
 typedef struct { int x0, x1, h; } Ramp;
