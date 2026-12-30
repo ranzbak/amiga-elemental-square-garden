@@ -1,6 +1,8 @@
-"""costs.py play squares.dat clocks.txt : what each picture costs, per part of the film.
+"""costs.py play squares.dat clocks.txt [aga.dat] : what each picture costs, per part of the film.
 The engine's clocks are the spans' measured ones (src/engine.c, count), and the writes. The CPU's are simulated for the pictures of clocks.txt (tools/bench/bench.sh; a picture and its clocks a line); for the others
-they are a sum over the counts of src/shapes.h, each times a weight that suits those best."""
+they are a sum over the counts of src/shapes.h, each times a weight that suits those best.
+With aga.dat, play is playaga, and in place of the engine there is the way to chip RAM: the longs that are written if 50 pictures a second are shown. In that mode the counts columns, spans and areas are the pixels of
+outlines that are blurred, those that are laid down, and canvases made planes"""
 import os
 import subprocess
 import sys
@@ -14,12 +16,21 @@ from original import PARTS, PICTURES
 NAMES = 'rows lays ramps columns work spans edges looks shapes areas shown'.split()
 CLOCK = 113.44e6
 WRITES = 24                                 # the registers of a span: the board's engine time for each part (2026-12-30) is that much above the spans' own clocks
+LONG = 77                                   # a long to chip RAM: 5.9 MB/s, measured on the board with Masagin's AGA screen of 8 planes
 SLOWER = 1.22                               # the board against the simulator, for the CPU's part: measured with Masagin
 
 
-def main(play, data, clocks):
-    a = np.array([l.split() for l in subprocess.run([play, data, '0', str(PICTURES), '1', 'costs'], capture_output=True, text=True, check=True).stdout.splitlines()], float)
-    engine, counts = a[:, 1] + WRITES * a[:, 2], np.column_stack([a[:, 4:], np.ones(len(a))])
+def table(*args):
+    return np.array([l.split() for l in subprocess.run([*args, 'costs'], capture_output=True, text=True, check=True).stdout.splitlines()], float)
+
+
+def main(play, data, clocks, bitmaps=None):
+    if bitmaps:
+        a, shown = table(play, data, bitmaps, '0', str(PICTURES), '1'), table(play, data, bitmaps, '0', str(int(PICTURES / 1.2)), '1.2')[:, 1]
+        engine, counts = LONG * shown[np.minimum(np.arange(PICTURES) / 1.2, len(shown) - 1).astype(int)], np.column_stack([a[:, 3:], np.ones(PICTURES)])
+    else:
+        a = table(play, data, '0', str(PICTURES), '1')
+        engine, counts = a[:, 1] + WRITES * a[:, 2], np.column_stack([a[:, 4:], np.ones(len(a))])
     known = {int(p): float(c) for p, c in (l.split() for l in open(clocks) if l[0] != '#')}
     at, real = np.array(list(known)), np.array(list(known.values()))
     by = 1 / (real + 1e5)                       # so that a picture counts by how far off it is of its own clocks
@@ -30,7 +41,7 @@ def main(play, data, clocks):
     print('clocks for each: ' + ', '.join('%s %.0f' % x for x in zip(NAMES + ['picture'], weights)))
     cpu[at] = real
     both = cpu + engine
-    print('\nmillions of clocks          engine                  CPU                  both       worst  %% of the pictures in time: 60/s 50/s; if the CPU takes %.2f times as long: 60/s 50/s 20/s 15/s' % SLOWER)
+    print('\nmillions of clocks          %s                  CPU                  both       worst  %% of the pictures in time: 60/s 50/s; if the CPU takes %.2f times as long: 60/s 50/s 20/s 15/s' % ('to chip' if bitmaps else 'engine', SLOWER))
     print('part                  pictures' + 3 * '    50 %   95 %  worst' + '      at')
     for (start, name), (end, _) in zip(PARTS + [(0, 'whole film')], PARTS[1:] + 2 * [(PICTURES, '')]):
         part = slice(start, end)

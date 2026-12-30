@@ -3,10 +3,11 @@
 
 enum { ONE = 65536, MOSTEDGES = 8192, MOSTRAMPS = 2048 };
 #define COPY_WAY 10.f                   /* pixels that an outline moves from one of its copies to the next */
-#define LOOK_WAY 12.f                   /* and a turned square from one look at it to the next, */
+#define COPY_DOWN (W == 640 ? COPY_WAY : 4.f)           /* and down or up, where a copy has no blur of its own: the 3D engine has textures for most of these */
+#define LOOK_WAY (12.f * W / 640)       /* and a turned square from one look at it to the next, */
 #define SMALL 8.f                       /* pixels: a turned square whose box with its way is no larger is drawn as that box, as much fainter, if there are more shapes than FEW */
 #define THIN .4f                        /* or this much of its shorter side, for else there are stripes; but not if there are more shapes than FEW: the time is worth more for rows then */
-enum { MOSTCOPIES = 3, MOSTCORNERS = 1024, MOSTROWS = 6, SLIGHT = ONE / 256, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
+enum { MOSTCOPIES = W == 640 ? 3 : 8, MOSTCORNERS = 1024, MOSTROWS = 6, SLIGHT = ONE / 256, MOSTLOOKS = 16, MOSTTURNED = 1024, MOSTCOVERS = 4 * MOSTRAMPS, FINE = 4096 };
 
 #ifdef EXACT                            /* for tests/test_seen.py: every row and every look, whatever it costs */
 enum { WORK = 1 << 28, FEW = 1 << 28 };
@@ -272,8 +273,11 @@ static void add_looks(const Shown *s, Track *t, int few)
 static void add_edges(const Shown *s, int owner, const Place *p, const Place *q, float share)
 {
 	const Place way = { q->x - p->x, q->y - p->y, q->a - p->a, q->d - p->d, q->b - p->b, q->c - p->c };
+	/* a way along the rows is exact in one copy. shortcut: the 3D engine gets copies for it all the same; to be left out there when its pictures may change */
+	const Place turns = { W == 640 ? q->x : p->x, q->y, q->a, q->d, q->b, q->c };
 	const float far = way_of(p, q);
-	const int contours = u2(SHAPE(s) + 4), moves = far >= 1, copies = far < COPY_WAY ? 1 : far > COPY_WAY * MOSTCOPIES ? MOSTCOPIES : up(far / COPY_WAY);
+	const int contours = u2(SHAPE(s) + 4), moves = far >= 1, wanted = up(most(way_of(p, &turns) / COPY_WAY, __builtin_fabsf(way.y) / COPY_DOWN));
+	const int copies = wanted < 1 ? 1 : lowest(wanted, nedges > MOSTEDGES / 2 ? 3 : MOSTCOPIES);          /* 3: so that there is room for the edges of all */
 	const u8 *const counts = film + u4(SHAPE(s)), *points = counts + 2 * (contours + (contours & 1));
 	/* in the middle of the first copy's way; k and g make FINE steps of the points in the file */
 	const float by = 1.f / copies, f = .5f * by, k = FINE / 16384.f, g = k * by, x = (p->x + way.x * f) * FINE, y = (p->y + way.y * f) * FINE;
@@ -361,7 +365,7 @@ static void covers_row(Track *t, int y)
 		sweep(a->at, a->at + (bent ? 1 : a->places - 1), y, rows, bent ? h * a->bend : h); if (bent) sweep(a->at + 1, a->at + 2, y, rows, h * (1 - a->bend));
 	} else if (t->kind == TURNED) m = turned(look + t->first, t->looks, y, rows, now);
 	else { cross(t, y); now = covers + ncovers; if (ncovers + 4 * nramps > MOSTCOVERS) nramps = 0; }
-	if (nramps && !m) { m = sum_up(now); if (now != t->own) ncovers += m; }
+	if (nramps && !m) { m = sum_up(now); if (t->kind == OUTLINE) ncovers += m; }
 	if (m) {
 		x[0] = now[0].x; x[3] = now[m - 1].x;
 		if (m == 4 && now[1].c == now[2].c) { c = now[1].c; x[1] = now[1].x; x[2] = now[2].x; now = 0; }

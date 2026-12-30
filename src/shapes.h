@@ -3,7 +3,10 @@
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef short s16;
 #define INLINE static inline __attribute__((always_inline))
 
-enum { W = 640, H = 360, MOSTSHOWN = 1024 };
+#ifndef WIDTH                           /* src/aga.c has all of this once more, half as wide */
+#define WIDTH 640
+#endif
+enum { W = WIDTH, H = WIDTH * 9 / 16, MOSTSHOWN = 1024 };
 enum { UPRIGHT = 1, OPAQUE = 2, BLUR = 4, FADES = 8, TURNS = 16, ADDS = 32, BITMAP = 64, BENT = 128 };
 
 INLINE float least(float a, float b) { return a < b ? a : b; }

@@ -1,6 +1,19 @@
+Waits for the board: a photo of `BlitTest`'s table and one of `Garden AGA STATS`; then point 3 is decided.
+
 # E06 AGA, with the CPU and with the blitter
 
-After E04. docs/design.md, "AGA", has the screen and the two ways. 50 pictures a second at most, three buffers, Paula, the OS off and back at the end.
+With E04's part that it needs (lines to pixels by the CPU). docs/design.md, "AGA", has the screen and the two ways. 50 pictures a second at most, three buffers, Paula, the OS off and back at the end.
+
+## The order (2026-12-30; Paul: continue with Garden, with AGA)
+1. **`Garden AGA`, drawn by the CPU, 320x180, the whole film.** Worked out, not measured: four planes are 28.8 KB a picture, 4.1 ms at the CPU's 7 MB/s even if all of it is copied, so 50 pictures a second look possible without the blitter.
+2. **`BlitTest`**, a program of its own: fills by the blitter fed by the CPU and fed by the copper, with this screen on, and what the CPU's own work loses meanwhile. Paul runs both in one go.
+3. Then, by those figures: the blitter for what it does better, or more pixels (640x360), or neither.
+
+### Acceptance of 1 and 2
+- The whole film runs from start to end in FS-UAE with Paula, and the OS comes back clean, from a shell and from the icon, also after Esc, F10, Ctrl-C and a mouse button.
+- All 4745 pictures compared with the film made as small; the figures and the worst pictures with their reasons in docs/.
+- CPU's clocks simulated for the dearest pictures; expected with x 1.22: 50 a second in most parts, 20 the goal everywhere, 15 the floor.
+- Works without the 3D engine, without Picasso96 and without AMMX. The RTG way draws the same pictures as before.
 
 ## The copper feeds the blitter (Paul, 2026-12-30)
 The CPU writes a list of blits to chip RAM and goes on with the next picture; the copper waits for the blitter and starts each blit. So the CPU never waits for the blitter and takes no interrupt per blit.
@@ -26,3 +39,15 @@ To solve:
 - Soft edges and blur need more than fills: how much of the film can do without them is E04's count.
 
 First, before any of it: a small program that measures on the board how fast the blitter fills with the display on, fed by the CPU and fed by the copper, and how much slower the CPU's own work gets meanwhile. The way that wins there is built.
+
+## 2026-12-30: 1 and 2 are made, the board run is open
+`Garden AGA` and `BlitTest` ([docs/aga.md](../../docs/aga.md) has the way, the figures and what a picture costs). What came out otherwise than planned:
+- **Five planes, not four:** the fifth takes the mean difference from 0.535 to 0.484 of 255 for 1.4 KB more a picture; a sixth gives 0.02 more. Counted.
+- **A plane that alone says white is not needed:** the CPU writes only the longs that this buffer does not show yet, 7.6 KB a picture on average, not 36.
+- **Small shapes:** level 30 for the whole film (3 pixels of white at this size). It makes the city's worst pictures nearer to the film, not farther.
+- **Merging shapes on the PC was not done:** the clocks do not ask for it, so it was not counted either.
+- **A rectangle in the copper's list is 148 bytes, not 92:** a wait before each plane, both halves of the pointer, and the place where the copper starts again.
+- The text lines that fall in were the dearest pictures, not the city.
+
+What Paul runs on the board: `BlitTest` (a photo of the table), then `Garden AGA STATS`. In FS-UAE: the whole film, Esc, Ctrl-C, no graphics card (then AGA by itself), and RTG afterwards. Not tried, for the emulator's script cannot do it: the start from the icon, the mouse button, F1 and F10. Point 3 is decided by the table; the CPU's whole traffic to chip RAM is what a blitter could take over at 320x180, so it is more likely to pay
+for 640x360.

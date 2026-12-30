@@ -1,5 +1,5 @@
-/* Elemental Square Garden on the Amiga: a Picasso96 screen of 16 bits on which the 3D engine draws, with the OS alive; the sound through AHI or from Paula, the clock that the picture follows; and the way out.
-   From Masagin d856c33, src/amiga.c */
+/* Elemental Square Garden on the Amiga: a Picasso96 screen of 16 bits on which the 3D engine draws, with the OS alive, or AGA with the system taken over and the CPU drawing; the sound through AHI or from Paula,
+   the clock that the picture follows; and the way out. From Masagin, src/amiga.c: d856c33, and AGA from 6a1117f */
 #pragma pack(push, 2)                           /* -malign-int is for our own: the system's structures have longs at any even address */
 #include <exec/exec.h>
 #include <exec/execbase.h>
@@ -12,6 +12,7 @@
 #include <hardware/custom.h>
 #include <hardware/cia.h>
 #include <hardware/dmabits.h>
+#include <hardware/intbits.h>
 #include <utility/hooks.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
@@ -22,11 +23,13 @@
 #include <proto/utility.h>
 #pragma pack(pop)
 #include "engine.h"
+#include "aga.h"
 #include "machine.h"
 #include "adpcm.h"
 
 #define custom ((volatile struct Custom *)0xdff000)
 #define ciab   ((volatile struct CIA *)0xbfd000)
+#define ciaa   ((volatile struct CIA *)0xbfe001)
 
 struct ExecBase *SysBase;
 struct DosLibrary *DOSBase;
@@ -36,11 +39,10 @@ struct Device *TimerBase;
 struct UtilityBase *UtilityBase;                /* for Stricmp() */
 static struct Library *P96Base;
 
-__attribute__((used)) static const char ver[] = "$VER: Garden 0.4 (30.12.2026)";
+__attribute__((used)) static const char ver[] = "$VER: Garden 0.5 (30.12.2026)";
 enum { FILM_SECONDS = 79 };
-
-void *memset(void *d, int v, unsigned long n) { u8 *p = d; while (n--) { *p++ = v; __asm__ volatile(""); } return d; }
-void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q = s; while (n--) { *p++ = *q++; __asm__ volatile(""); } return d; }
+void *memset(void *, int, unsigned long); void *memcpy(void *, const void *, unsigned long);
+static int aga;                                 /* 1: AGA, 0: Picasso96 */
 
 /* ----------------------------------------------- the three Picasso96 calls */
 struct RenderInfo { UBYTE *Memory; WORD BytesPerRow, pad; ULONG RGBFormat; };
@@ -103,7 +105,8 @@ static struct Interrupt ciaint;
 static int timer = -1;                          /* the CIA-B timer of Paula's ring, 0 A, 1 B */
 static int per;                                 /* Paula's period */
 static volatile ULONG beats;                    /* that timer's underflows */
-static ULONG cia_clock(void)                    /* the E clock from that timer */
+static int own;                                 /* 1: the OS is off (AGA), see sys_off() */
+static ULONG cia_clock(void)                    /* the E clock from that timer: it runs with the OS off, too */
 {
 	volatile UBYTE *hi = timer ? &ciab->ciatbhi : &ciab->ciatahi, *lo = timer ? &ciab->ciatblo : &ciab->ciatalo;
 	UWORD t1, t2;
@@ -116,7 +119,8 @@ static ULONG cia_clock(void)                    /* the E clock from that timer *
 	} while (t2 > t1 || t1 > LATCH(per) - 16);
 	return h * (LATCH(per) + 1) + LATCH(per) - t1;
 }
-static ULONG eclock(void) { struct EClockVal v; ReadEClock(&v); return v.ev_lo; }
+static ULONG os_clock(void) { struct EClockVal v; ReadEClock(&v); return v.ev_lo; }
+static ULONG eclock(void) { return own ? cia_clock() : os_clock(); }
 /* Asleep, never in a loop around eclock(): ReadEClock() switches the interrupts off, and on the board AHI's calls stopped for good when Masagin did that */
 static void sleep_until(ULONG at)
 {
@@ -327,6 +331,7 @@ static void music_stop(void)
 static BOOL seen;                                          /* seen.dat is there */
 static const char *film_load(void)
 {
+	int (*const open)(const void *, u32) = aga ? aga_open : shapes_open;
 	const BPTR f = Open((STRPTR)"PROGDIR:squares.dat", MODE_OLDFILE);
 	ULONG head[12], *dat = 0;                               /* the last one of these is the file's size */
 	const BPTR g = Open((STRPTR)"PROGDIR:seen.dat", MODE_OLDFILE); LONG more = 0;
@@ -339,11 +344,24 @@ static const char *film_load(void)
 		memcpy(dat, head, sizeof head);
 		if (Read(f, dat + 12, head[11] - sizeof head) != (LONG)(head[11] - sizeof head)) err = "squares.dat is too short.";
 		else {
-			seen = more && Read(g, (UBYTE *)dat + head[11], more) == more && shapes_open(dat, head[11] + more);
-			if (!seen && !shapes_open(dat, head[11])) err = "squares.dat is damaged.";
+			seen = more && Read(g, (UBYTE *)dat + head[11], more) == more && open(dat, head[11] + more);
+			if (!seen && !open(dat, head[11])) err = "squares.dat is damaged.";
 		}
 	}
 	Close(f); if (g) Close(g);
+	return err;
+}
+/* aga.dat, the bitmaps for AGA */
+static const char *bitmaps_load(void)
+{
+	const BPTR f = Open((STRPTR)"PROGDIR:aga.dat", MODE_OLDFILE);
+	const char *err = 0; LONG size; u8 *dat, *canvas;
+	if (!f) return "Cannot open aga.dat: it belongs beside the program.";
+	Seek(f, 0, OFFSET_END); size = Seek(f, 0, OFFSET_BEGINNING);
+	if (size <= 0 || size > 16 << 20) err = "aga.dat is damaged.";
+	else if (!(dat = big(size)) || !(canvas = big(AGA_CANVAS))) err = "Not enough memory for the pictures.";
+	else if (Read(f, dat, size) != size || !aga_bitmaps(dat, size, canvas)) err = "aga.dat is damaged, or not made for this squares.dat.";
+	Close(f);
 	return err;
 }
 /* garden.snd, a piece at a time: read, decoded, and for Paula made smaller */
@@ -387,10 +405,10 @@ static struct Screen *scr;
 static struct Window *win;
 static struct ScreenBuffer *sb[3];
 static UWORD *blank;
-static int quit;                                /* Esc, F10, Ctrl-C or a mouse button */
+static volatile int quit;                       /* Esc, F10, Ctrl-C or a mouse button */
 
-/* F1: the pictures a second in the top right corner, over the last second: "12.3" in digits of 3 x 5 on black, a dot of them 4 pixels wide */
-static int fps_on;
+/* F1: the pictures a second in the top right corner, over the last second: "12.3" in digits of 3 x 5 on black, a dot of them 4 pixels wide, or 2 with AGA */
+static volatile int fps_on;
 static u32 fps_bits[7];                         /* 16 dots a line; the first and the last line stay empty */
 static void fps_set(int n)                      /* in tenths */
 {
@@ -463,6 +481,7 @@ static void next_frame(void)                    /* waits if the last flip was in
 static void events(void)
 {
 	struct IntuiMessage *m;
+	if (own) return;                        /* key() and mouse() do this */
 	if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) quit = 1;
 	while ((m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
 		if (m->Class == IDCMP_RAWKEY && !(m->Qualifier & IEQUALIFIER_REPEAT)) {
@@ -471,6 +490,179 @@ static void events(void)
 		}
 		if (m->Class == IDCMP_MOUSEBUTTONS && !(m->Code & IECODE_UP_PREFIX)) quit = 1;
 		ReplyMsg((struct Message *)m);
+	}
+}
+
+/* ------------------------------------------------- AGA: the system taken over
+   The usual OS-friendly takeover: the screen opened as before, then LoadView(NULL), OwnBlitter, Forbid, all interrupts off and our own level 2 (keyboard) and 6 (CIA-B: music, clock) handlers; a copper list for
+   each buffer, copied from the screen's own list (so the same display window, fetch and FMODE, PAL or NTSC) with that buffer's planes; its number of planes and its palette are rewritten for each picture. A frame
+   shows from the next vertical blank by COP1LC. sys_on() puts all of it back. */
+static Buffer buffer[3];
+static UWORD *cl[3];                            /* chip: the copper lists */
+static ULONG clsize;
+static UWORD *move[3][2][256], *con0[3];        /* where a list has the high and low nibbles of a colour, and BPLCON0 for all planes */
+static u32 has[3][256];                         /* the colours that are in it */
+static ULONG *vec, old2, old6;
+static UWORD s_intena, s_dmacon, s_adkcon, s_intreq;
+static struct View *oldview;
+static struct Library *ciaares;
+static volatile UBYTE lostA, lostB;             /* CIA flags the OS gets back */
+
+static void key(void)                           /* a key from CIA-A's serial port, then the handshake */
+{
+	static UBYTE ctrl;
+	UBYTE k = ~ciaa->ciasdr, l;
+	int n;
+	ciaa->ciacra |= CIACRAF_SPMODE;
+	k = k >> 1 | k << 7;                    /* the code, bit 7: up */
+	for (l = custom->vhposr >> 8, n = 0; n < 3; )   /* 3 lines, 190 us: over the 85 the keyboard needs */
+		if ((UBYTE)(custom->vhposr >> 8) != l) { l = custom->vhposr >> 8; n++; }
+	ciaa->ciacra &= ~CIACRAF_SPMODE;
+	if ((k & 0x7f) == 0x63) ctrl = !(k & 0x80);
+	if (k == 0x59 || k == 0x45 || k == 0x33 && ctrl) quit = 1; else if (k == 0x50) fps_on ^= 1;
+}
+static void mouse(void)                         /* a mouse button pressed, not one held from the start */
+{
+	static int held = -1;
+	const int m = !(ciaa->ciapra & CIAF_GAMEPORT0) || !(custom->potinp & 0x400);
+	if (m && !held) quit = 1;
+	held = m;
+}
+static __attribute__((used)) int lev2(void)     /* 1: not the CIA, the OS's servers take it (an expansion on INT2) */
+{
+	const UBYTE icr = ciaa->ciaicr;
+	if (!(icr & 0x1f)) return 1;
+	if (icr & CIAICRF_SP) key();
+	lostA |= icr & 0x17;
+	custom->intreq = INTF_PORTS; custom->intreq = INTF_PORTS;
+	return 0;
+}
+static __attribute__((used)) int lev6(void)
+{
+	const UBYTE icr = ciab->ciaicr, m = timer >= 0 ? 1 << timer : 0;
+	if (!(icr & 0x1f)) return 1;
+	if (icr & m) irq();
+	mouse();                                /* 50 times a second */
+	lostB |= icr & 0x1f & ~m;
+	custom->intreq = INTF_EXTER; custom->intreq = INTF_EXTER;
+	return 0;
+}
+/* the handlers' entries: C for the work, the OS's vector when it is not ours; VBR by Supervisor() */
+extern UBYTE l2stub[], l6stub[], getvbr[];
+static __attribute__((used, noinline)) void stubs(void)
+{
+	__asm__ volatile(
+		"bra.w 9f\n"
+		".globl l2stub\nl2stub: movem.l %%d0-%%d1/%%a0-%%a1,-(%%sp)\n jsr %c0\n tst.l %%d0\n movem.l (%%sp)+,%%d0-%%d1/%%a0-%%a1\n"
+		" bne.s 1f\n rte\n1: move.l %2,-(%%sp)\n rts\n"
+		".globl l6stub\nl6stub: movem.l %%d0-%%d1/%%a0-%%a1,-(%%sp)\n jsr %c1\n tst.l %%d0\n movem.l (%%sp)+,%%d0-%%d1/%%a0-%%a1\n"
+		" bne.s 2f\n rte\n2: move.l %3,-(%%sp)\n rts\n"
+		".globl getvbr\ngetvbr: movec %%vbr,%%d0\n rte\n"
+		"9:\n" : : "i"(lev2), "i"(lev6), "m"(old2), "m"(old6));
+}
+/* where the list of buffer b has its colours, black for now, and the number of planes; 0: not all of them are there */
+static int list_open(int b)
+{
+	int bank = 0, lo = 0, i, k; UWORD *l;
+	for (l = cl[b]; *l != 0xffff; l += 2) {
+		if (*l == 0x106) { bank = l[1] >> 13; lo = l[1] >> 9 & 1; }
+		else if (*l == 0x100 && (l[1] & 0x7010) == 0x10) con0[b] = l + 1;
+		else if (*l >= 0x180 && *l < 0x1c0) { move[b][lo][bank * 32 + (*l - 0x180) / 2] = l + 1; l[1] = 0; }
+	}
+	for (k = 0; k < 2; k++) for (i = 0; i < 256; i++) if (!move[b][k][i]) return 0;
+	return con0[b] != 0;
+}
+/* 0: not taken over (an interlaced view, other buffer layouts, no chip RAM) */
+static int sys_off(void)
+{
+	struct cprlist *c;
+	UWORD *s;
+	int i, n, b, k;
+	oldview = GfxBase->ActiView;
+	if (!oldview || !(c = oldview->LOFCprList) || oldview->SHFCprList) return 0;
+	s = c->start; n = c->MaxCount;
+	if (*s & 1 && !(s[1] & 1)) { s += 2; n--; }     /* the wait for the screen's top: ours start at line 0 */
+	for (i = 0; i < n && !(s[2 * i] == 0xffff && s[2 * i + 1] == 0xfffe); i++) ;
+	if (i == n) return 0;
+	clsize = (8 + i + 1) * 4;
+	for (b = 0; b < 3; b++) {
+		const struct BitMap *const m = sb[b]->sb_BitMap;
+		UWORD *d = cl[b] = AllocMem(clsize, MEMF_CHIP);
+		if (!d || m->BytesPerRow != sb[0]->sb_BitMap->BytesPerRow || m->Depth != 8) return 0;
+		for (k = 0; k < 8; k++) { *d++ = 0x142 + 8 * k; *d++ = 0; }   /* SPRxCTL: no sprite armed, sprite DMA is off */
+		for (k = 0; k < i; k++) {
+			const UWORD r = s[2 * k]; UWORD v = s[2 * k + 1];
+			if (!(r & 1) && r >= 0xe0 && r < 0x100) {       /* BPLxPTH/L: this buffer's planes */
+				const ULONG a = (ULONG)m->Planes[(r - 0xe0) >> 2];
+				v = r & 2 ? a : a >> 16;
+			}
+			*d++ = r; *d++ = v;
+		}
+		*d++ = 0xffff; *d++ = 0xfffe;
+		if (!list_open(b)) return 0;
+	}
+	if (!(ciaares = OpenResource((STRPTR)"ciaa.resource"))) return 0;
+	CacheClearU();
+	lostA = lostB = 0;
+	LoadView(NULL); WaitTOF(); WaitTOF();
+	OwnBlitter(); WaitBlit();
+	Forbid();
+	s_intena = custom->intenar; s_dmacon = custom->dmaconr; s_adkcon = custom->adkconr; s_intreq = custom->intreqr;
+	vec = SysBase->AttnFlags & AFF_68010 ? (ULONG *)Supervisor((ULONG (*)())getvbr) : 0;
+	custom->intena = 0x7fff;
+	custom->intreq = 0x7fff; custom->intreq = 0x7fff;
+	custom->dmacon = DMAF_ALL & ~DMAF_AUDIO;        /* the sound keeps its channels */
+	old2 = vec[0x68 / 4]; old6 = vec[0x78 / 4];
+	vec[0x68 / 4] = (ULONG)l2stub; vec[0x78 / 4] = (ULONG)l6stub;
+	custom->cop1lc = (ULONG)cl[0]; custom->copjmp1 = 0;
+	custom->dmacon = DMAF_SETCLR | DMAF_MASTER | DMAF_RASTER | DMAF_COPPER;
+	own = 1;
+	custom->intena = INTF_SETCLR | INTF_INTEN | INTF_PORTS | INTF_EXTER;
+	return 1;
+}
+static void sys_on(void)
+{
+	if (!own) return;
+	custom->intena = 0x7fff;
+	own = 0;
+	vec[0x68 / 4] = old2; vec[0x78 / 4] = old6;
+	custom->cop1lc = (ULONG)GfxBase->copinit;
+	custom->dmacon = DMAF_ALL & ~DMAF_AUDIO;
+	custom->dmacon = DMAF_SETCLR | (s_dmacon & DMAF_ALL & ~DMAF_AUDIO);
+	custom->adkcon = 0x7fff; custom->adkcon = INTF_SETCLR | s_adkcon;
+	custom->intreq = 0x7fff; custom->intreq = INTF_SETCLR | s_intreq;
+	custom->intena = INTF_SETCLR | s_intena;
+	Permit();
+	if (lostA) SetICR(ciaares, CIAICRF_SETCLR | lostA);     /* timers and the rest the OS's handlers missed */
+	if (lostB) SetICR(ciares, CIAICRF_SETCLR | lostB);
+	LoadView(oldview); WaitTOF(); WaitTOF();
+	RethinkDisplay();
+	DisownBlitter();
+}
+/* The buffer from the next vertical blank on, at most one in a frame. The one that it takes the place of is seen until then, the one before that is free: with three of them nobody draws into what is seen */
+static void show(int b)
+{
+	const Buffer *const f = buffer + b; int i;
+	for (i = 0; i < f->colours; i++) {
+		const u32 c = f->colour[i];
+		if (has[b][i] == c) continue;
+		has[b][i] = c;
+		*move[b][0][i] = c >> 12 & 0xf00 | c >> 8 & 0xf0 | c >> 4 & 15; *move[b][1][i] = c >> 8 & 0xf00 | c >> 4 & 0xf0 | c & 15;
+	}
+	*con0[b] = *con0[b] & ~0x7010 | (f->depth == 8 ? 0x10 : f->depth << 12);
+	while (!(custom->intreqr & INTF_VERTB)) ;
+	custom->cop1lc = (ULONG)cl[b];
+	custom->intreq = INTF_VERTB; custom->intreq = INTF_VERTB;
+}
+static void digits_aga(Buffer *b)               /* white is the last colour, and goes with a fade of the picture */
+{
+	int y, x, i;
+	b->shapes = 0;                          /* it has to be drawn again */
+	for (y = 0; y < 14; y++) {
+		u32 bits = 0;
+		for (x = 15; x >= 0; x--) bits = bits << 2 | (fps_bits[y / 2] >> x & 1 ? 3 : 0);
+		for (i = 0; i < b->depth; i++) b->plane[i][(y + 2) * b->pitch + AGA_CELLS - 1] = bits;
+		b->was[(y + 2) * AGA_CELLS + AGA_CELLS - 1] = AGA_NEW;
 	}
 }
 
@@ -489,7 +681,7 @@ static const struct { const char *name; float end; } parts[] = {
 	{ "titles", 6.5 }, { "boxes", 17.8 }, { "towers", 23.5 }, { "bowling", 31.5 }, { "four squares", 36.5 }, { "white", 45 }, { "city", 50.4 }, { "grid", 60 },
 	{ "donut", 65 }, { "tunnel", 66.7 }, { "days", 75.5 }, { "cheese", 1000 } };
 enum { PARTS = sizeof parts / sizeof *parts };
-static struct Part { ULONG n, all, lists, engine, slowest; float at; } part[PARTS + 1];          /* pictures, E clock ticks, and the second of the slowest; the last: the whole film */
+static struct Part { ULONG n, all, lists, engine, slowest, longs; float at; } part[PARTS + 1];          /* pictures, E clock ticks, and the second of the slowest; the last: the whole film */
 
 #define TENTHS(at, n) (a[at] = (n), a[at + 1] = a[at] % 10, a[at] /= 10)
 #define MS(e, n) (LONG)(1e4f * (e) / efreq / (n) + .5f)
@@ -498,43 +690,52 @@ static void say_part(const char *name, const struct Part *p)
 	LONG a[11];
 	if (!p->n) return;
 	a[0] = (LONG)name; TENTHS(1, (LONG)(10.f * efreq * p->n / p->all + .5f)); TENTHS(3, MS(p->lists, p->n)); TENTHS(5, MS(p->engine, p->n)); TENTHS(7, MS(p->slowest, 1)); TENTHS(9, (LONG)(10 * p->at));
-	VPrintf((STRPTR)"%-12s %2ld.%ld fps, lists %2ld.%ld ms, engine %2ld.%ld; slowest %3ld.%ld at %2ld.%ld s\n", a);
+	if (aga) {
+		TENTHS(5, (LONG)(p->longs * .04f / p->n + .5f));
+		VPrintf((STRPTR)"%-12s %2ld.%ld fps, drawing %2ld.%ld ms, %2ld.%ld KB to chip RAM; slowest %3ld.%ld ms at %2ld.%ld s\n", a);
+	} else VPrintf((STRPTR)"%-12s %2ld.%ld fps, lists %2ld.%ld ms, engine %2ld.%ld; slowest %3ld.%ld at %2ld.%ld s\n", a);
 }
 
 /* not inlined: it saves FPU registers before its first line, so go() looks for the FPU */
-static __attribute__((noinline)) const char *run(int stats, long start, long secs, int paula, int strobe)
+static __attribute__((noinline)) const char *run(int stats, long start, long secs, int paula, int strobe, int useaga)
 {
 	struct TagItem mt[] = { { TAG_P96(3), W }, { TAG_P96(4), HIGH }, { TAG_P96(5), 16 }, { TAG_P96(1), 1UL << R5G6B5 }, { TAG_DONE, 0 } };    /* width, height, depth, formats */
 	struct TagItem play[] = { { AHI(80), TRUE }, { TAG_DONE, 0 } };
-	ULONG id, t0, t1, t2, t3, ft, begin, making, ended, showing = 0, over20 = 0, over15 = 0, busy = 0, idle;
+	static const ULONG all_black[2 + 3 * 256] = { 256UL << 16 };            /* until the copper lists bring the colours */
+	const int engine = *(volatile UWORD *)0xdff3ea == 12847;
+	ULONG id = INVALID_ID, t0, t1, t2, t3, ft, begin, making = 0, ended, showing = 0, over20 = 0, over15 = 0, busy = 0, idle;
 	long drawn = 0, fn = 0;
-	int b, k, lastb, viaahi;
+	int b, k, lastb, viaahi, high = HIGH;
 	const char *err;
 	float t = 0;
 
-	if (*(volatile UWORD *)0xdff3ea != 12847) return "This demo needs the board's 3D engine (compatible with Maggie 3D), and there is none.";
 	if (!(treq.tr_node.io_Message.mn_ReplyPort = CreateMsgPort()) || OpenDevice((STRPTR)TIMERNAME, UNIT_ECLOCK, &treq.tr_node, 0)) return "No timer.";
 	TimerBase = treq.tr_node.io_Device;
 	{ struct EClockVal v; efreq = ReadEClock(&v); }
 	per = efreq > 712000 ? 162 : 161;               /* NTSC, PAL */
-	if (!(P96Base = OpenLibrary((STRPTR)"Picasso96API.library", 2)) || (id = p96BestModeIDTagList(mt)) == (ULONG)INVALID_ID)
-		return "This demo needs Picasso96 with a 640x480 mode of 16 bits (R5G6B5).";
+	if (!useaga && engine && (P96Base = OpenLibrary((STRPTR)"Picasso96API.library", 2))) id = p96BestModeIDTagList(mt);
+	if ((aga = id == (ULONG)INVALID_ID)) {
+		if (!(GfxBase->ChipRevBits0 & GFXF_AA_ALICE)) SetChipRev(SETCHIPREV_BEST);              /* booted without SetPatch */
+		if (!(GfxBase->ChipRevBits0 & GFXF_AA_ALICE)) return useaga ? "There is no AGA." : engine ? "This demo needs Picasso96 with a 640x480 mode of 16 bits (R5G6B5), or AGA." :
+			"This demo needs AGA, or Picasso96 and the board's 3D engine (compatible with Maggie 3D).";
+		id = LORES_KEY; high = GfxBase->DisplayFlags & PAL ? 256 : 200;
+	}
 
-	if (!paula) ahi_open();
+	if (!paula && !aga) ahi_open();
 	say("Loading the shapes ...\n");
-	if ((err = film_load())) return err;
-	if (!strobe) shapes_calm();
-	shapes_fifty();
+	if ((err = film_load()) || aga && (err = bitmaps_load())) return err;
+	if (!strobe) (aga ? aga_calm : shapes_calm)();
+	(aga ? aga_fifty : shapes_fifty)();
 	say("Loading the sound ...\n");
 	if ((err = sound_load())) return err;
-	say("Making the textures ...\n");
-	t0 = eclock();
-	{
+	if (!aga) {
+		say("Making the textures ...\n");
+		t0 = eclock();
 		void *const lists = big(ENGINE_LISTS), *const textures = big(ENGINE_TEXTURES);
 		if (!lists || !textures || !engine_open(lists, textures, big_seen))
 			return unseen ? "The 3D engine needs memory at 40000000 or above for its textures." : "Not enough memory for the textures.";
+		making = eclock() - t0;
 	}
-	making = eclock() - t0;
 	from = start; sample0 = start * 44100;
 	if (!ahi) {
 		block0 = start * RATE / BLOCK;  /* a whole block: up to 20 ms earlier */
@@ -543,19 +744,26 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 	}
 	blank = AllocVec(12, MEMF_CHIP | MEMF_CLEAR);
 
-	scr = OpenScreenTags(NULL, SA_DisplayID, id, SA_Width, W, SA_Height, HIGH, SA_Depth, 16, SA_Type, CUSTOMSCREEN,
-			     SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Draggable, FALSE, SA_Title, (ULONG)"Garden", TAG_DONE);
+	scr = OpenScreenTags(NULL, SA_DisplayID, id, SA_Width, aga ? AGA_W : W, SA_Height, high, SA_Depth, aga ? 8 : 16, SA_Type, CUSTOMSCREEN,
+			     aga ? SA_Colors32 : TAG_IGNORE, (ULONG)all_black, SA_Quiet, TRUE, SA_ShowTitle, FALSE, SA_Draggable, FALSE, SA_Title, (ULONG)"Garden", TAG_DONE);
 	if (!scr) return "Cannot open the screen.";
-	win = OpenWindowTags(NULL, WA_CustomScreen, (ULONG)scr, WA_Left, 0, WA_Top, 0, WA_Width, W, WA_Height, HIGH,
+	win = OpenWindowTags(NULL, WA_CustomScreen, (ULONG)scr, WA_Left, 0, WA_Top, 0, WA_Width, aga ? AGA_W : W, WA_Height, high,
 			     WA_Borderless, TRUE, WA_Backdrop, TRUE, WA_Activate, TRUE, WA_RMBTrap, TRUE, WA_NoCareRefresh, TRUE,
 			     WA_SimpleRefresh, TRUE, WA_IDCMP, IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS, TAG_DONE);
 	if (!win) return "Cannot open the window.";
 	if (blank) SetPointer(win, blank, 1, 16, 0, 0);
 	for (b = 0; b < 3; b++) if (!(sb[b] = AllocScreenBuffer(scr, NULL, b ? 0 : SB_SCREEN_BITMAP))) return "Not enough memory for three screens.";
-	for (b = 0; b < 3; b++) if (!black(b)) return "The screen is not R5G6B5 in memory that the 3D engine sees.";
+	for (b = 0; b < 3; b++) {
+		struct BitMap *const m = sb[b]->sb_BitMap; const long row = m->BytesPerRow;
+		if (!aga) { if (!black(b)) return "The screen is not R5G6B5 in memory that the 3D engine sees."; continue; }
+		for (k = 0; k < m->Depth; k++) memset(m->Planes[k], 0, high * row);                     /* the borders stay so */
+		for (k = 0; k < 8; k++) buffer[b].plane[k] = (u32 *)(m->Planes[k] + (high - AGA_H) / 2 * row);
+		buffer[b].pitch = row / 4;
+		aga_buffer(buffer + b);
+	}
 	SetTaskPri(FindTask(NULL), 5);
 	if (ahi ? !ahi_load() || ahi_control(play) : !paula_start()) return ahi ? "AHI does not play." : "Both CIA-B timers are in use.";
-	raster_find();
+	if (!aga) raster_find(); else if (!sys_off()) return "Cannot take over the display."; else { frame = efreq / (high == 256 ? 50 : 60); pace = "the screen"; }
 	music_begin();
 	if (stats) { spin(); busy = spins(); music_begin(); }   /* the sound plays by the second one. Then from the start again, for this took most of a second */
 	b = 0;
@@ -564,33 +772,39 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 	for (;;) {
 		struct Part *p;
 		struct RenderInfo ri;
-		LONG lock;
-		int ok;
+		LONG lock = 0;
+		int ok = 1;
 		/* A flip shows from the next frame on, and with Picasso96 nothing waits for it. So the buffer whose turn it is can be seen until a frame has begun after the one that took its place */
-		sleep_until(flipped[1] + frame);
+		if (!aga) sleep_until(flipped[1] + frame);
 		events();
 		t = music_time();
-		if (quit || t >= film_pictures / 60.f || (secs && t >= start + secs)) break;
+		if (quit || t >= (aga ? aga_film_pictures : film_pictures) / 60.f || (secs && t >= start + secs)) break;
 		lastb = b; b = b == 2 ? 0 : b + 1;
 		t0 = eclock();
-		if (!(lock = p96LockBitMap(sb[b]->sb_BitMap, &ri))) { b = lastb; WaitTOF(); continue; }
-		ri.Memory += (HIGH - H) / 2 * (long)ri.BytesPerRow;
-		engine_picture(t * 60, (u32)ri.Memory, ri.BytesPerRow);
-		t1 = eclock();
-		ok = engine_run();
-		t2 = eclock();
+		if (aga) { aga_picture(t * 60, buffer + b); t1 = t2 = eclock(); }
+		else {
+			if (!(lock = p96LockBitMap(sb[b]->sb_BitMap, &ri))) { b = lastb; WaitTOF(); continue; }
+			ri.Memory += (HIGH - H) / 2 * (long)ri.BytesPerRow;
+			engine_picture(t * 60, (u32)ri.Memory, ri.BytesPerRow);
+			t1 = eclock();
+			ok = engine_run();
+			t2 = eclock();
+		}
 		if (t2 - ft >= efreq) { fps_set((drawn - fn) * 10.f * efreq / (t2 - ft) + .5f); ft = t2; fn = drawn; }
-		if (ok && fps_on) digits(ri.Memory, ri.BytesPerRow);
-		p96UnlockBitMap(sb[b]->sb_BitMap, lock);
-		if (!ok) return "The 3D engine did not end.";
-		next_frame();
-		while (!ChangeScreenBuffer(scr, sb[b])) WaitTOF();
+		if (aga) { if (fps_on) digits_aga(buffer + b); show(b); }
+		else {
+			if (ok && fps_on) digits(ri.Memory, ri.BytesPerRow);
+			p96UnlockBitMap(sb[b]->sb_BitMap, lock);
+			if (!ok) return "The 3D engine did not end.";
+			next_frame();
+			while (!ChangeScreenBuffer(scr, sb[b])) WaitTOF();
+		}
 		t3 = eclock();
 		flipped[1] = flipped[0]; flipped[0] = t3;
 		drawn++;
 		for (k = 0; t >= parts[k].end; k++) ;
 		for (p = part + k; ; p = part + PARTS) {
-			p->n++; p->all += t3 - ended; p->lists += t1 - t0; p->engine += t2 - t1;
+			p->n++; p->all += t3 - ended; p->lists += t1 - t0; p->engine += t2 - t1; if (aga) p->longs += buffer[b].longs;
 			if (t3 - ended > p->slowest) { p->slowest = t3 - ended; p->at = t; }
 			if (p == part + PARTS) break;
 		}
@@ -599,6 +813,7 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 		ended = t3;
 	}
 	begin = eclock() - begin;
+	sys_on();
 	viaahi = ahi != 0;
 	music_stop();
 	if (stats && drawn) {
@@ -611,7 +826,7 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 		a[0] = drawn; a[1] = over20; a[2] = over15;
 		VPrintf((STRPTR)"  %ld pictures; %ld took longer than 1/20 s, %ld of them longer than 1/15 s\n", a);
 		TENTHS(0, (LONG)(10.f * efreq / frame + .5f)); a[2] = (LONG)pace; TENTHS(3, MS(making, 1000));
-		VPrintf((STRPTR)"  %ld.%ld frames a second by %s; the textures took %ld.%ld s to make\n", a);
+		VPrintf(aga ? (STRPTR)"  AGA 320x180, %ld.%ld frames a second by %s\n" : (STRPTR)"  %ld.%ld frames a second by %s; the textures took %ld.%ld s to make\n", a);
 		if (!seen) VPrintf((STRPTR)"  SLOWER THAN IT CAN BE: no seen.dat that belongs to squares.dat\n", 0);
 		a[0] = (LONG)(viaahi ? ahiname : "Paula"); TENTHS(1, (LONG)(10 * from)); TENTHS(3, (LONG)(10 * t)); a[6] = MS(begin, 10); a[5] = a[6] / 1000; a[6] %= 1000;
 		VPrintf((STRPTR)"  played by %s, from second %ld.%ld to %ld.%ld in %ld.%03ld s\n", a);
@@ -625,6 +840,7 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 static void cleanup(void)
 {
 	int i;
+	sys_on();                                       /* a no-op unless the OS is off */
 	music_stop();                                   /* a no-op unless it runs */
 	if (scr && sb[0]) while (!ChangeScreenBuffer(scr, sb[0])) WaitTOF();
 	WaitTOF(); WaitTOF();                           /* the other buffers are off the screen */
@@ -632,6 +848,7 @@ static void cleanup(void)
 	if (win) CloseWindow(win);
 	if (scr) CloseScreen(scr);
 	if (chip) FreeMem(chip, 2 * BLOCKS * BLOCK);
+	for (i = 0; i < 3; i++) if (cl[i]) FreeMem(cl[i], clsize);
 	if (blank) FreeVec(blank);
 	while (pieces) { void *const m = pieces; pieces = *(void **)m; FreeVec(m); }
 	if (P96Base) CloseLibrary(P96Base);
@@ -644,7 +861,7 @@ int go(void)
 	struct Process *pr;
 	struct Message *wb = 0;
 	struct RDArgs *ra = 0;
-	LONG arg[6] = { 0 };
+	LONG arg[7] = { 0 };
 	const char *err = 0;
 	int rc = 20;
 
@@ -655,16 +872,17 @@ int go(void)
 	GfxBase = (struct GfxBase *)OpenLibrary((STRPTR)"graphics.library", 39);
 	if (DOSBase && IntuitionBase && GfxBase) {
 		UtilityBase = (struct UtilityBase *)DOSBase->dl_UtilityBase;
-		if (!wb && !(ra = ReadArgs((STRPTR)"STATS/S,FROM/N,TIME/N,PAULA/S,STROBE/S,HELP/S", arg, NULL))) PrintFault(IoErr(), (STRPTR)"Garden");
-		else if (arg[5]) {
+		if (!wb && !(ra = ReadArgs((STRPTR)"STATS/S,FROM/N,TIME/N,AGA/S,PAULA/S,STROBE/S,HELP/S", arg, NULL))) PrintFault(IoErr(), (STRPTR)"Garden");
+		else if (arg[6]) {
 			say(
 			"Elemental Square Garden, a film by 1/2-bit Cheese (2008)\n"
 			"Amiga port by Kloot (2026), made without the original authors\n"
 			"\n"
-			"Garden [STATS] [FROM seconds] [TIME seconds] [PAULA] [STROBE] [HELP]\n"
+			"Garden [STATS] [FROM seconds] [TIME seconds] [AGA] [PAULA] [STROBE] [HELP]\n"
 			"  STATS   at the end: pictures a second for each part of the film\n"
 			"  FROM    where to begin, 0 to 78\n"
 			"  TIME    for how long\n"
+			"  AGA     AGA, also if there is a graphics card with the 3D engine\n"
 			"  PAULA   sound from Paula, also if there is AHI\n"
 			"  STROBE  the original's strobe, 15 flashes a second at 50 to 57 s\n"
 			"  HELP    this text\n"
@@ -684,7 +902,7 @@ int go(void)
 				"and not endorsed by them\n"
 				"Warning: the film has flashing pictures\n");
 			err = start < 0 || start >= FILM_SECONDS || secs < 0 ? "FROM and TIME are seconds, and the film has 79." :
-			      !(SysBase->AttnFlags & AFF_FPU40) ? "This demo needs a 68080: a processor with an FPU." : run(arg[0] && !wb, start, secs, arg[3], arg[4]);
+			      !(SysBase->AttnFlags & AFF_FPU40) ? "This demo needs a processor with an FPU: a 68080, or a 68040 or 68060 with its library." : run(arg[0] && !wb, start, secs, arg[4], arg[5], arg[3]);
 			cleanup();
 			if (con) { SelectOutput(old); Close(con); }
 			SetTaskPri((struct Task *)pr, pri);

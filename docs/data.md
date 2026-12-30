@@ -57,6 +57,22 @@ A place is 16.16 values x, y, a, d and with TURNS also b, c. It is the shape's o
 A blurred shape moves straight and evenly from the first place to the bend and from there to the last; its cover is the mean over that time. A player without blur can use the first place.
 A track is off by at most 1/16 pixel of 1280x720 and 1/512 of opacity (the converter's own limits, PLACE and FADE).
 
+## aga.dat
+The film's bitmaps once more, for AGA: 320x180, 256 colours, made from `squares.dat` by `tools/agadat.py`. Big endian. `ESGA`, the size of the `squares.dat` that it was made from, how many bitmaps, then 24 bytes for each:
+
+| | |
+|---|---|
+| u16 | the shape in `squares.dat` |
+| u16 | if it fades over another bitmap, that one's shape; else 0 |
+| 4 x u16 | x, y, width, height in pixels of 320x180 |
+| u32 | where in the file its pixels are, a byte each |
+| u32 | where its 256 colours are, `00RRGGBB` each |
+| u32 | where the 256 colours are that show the other one with the same pixels |
+
+A grey bitmap has its greys as pixels, so several can be mixed byte by byte. Those with colours that are there at the same time share a palette. The two of the donut are one picture of pairs: a pixel's number stands for a
+colour of the one and a colour of the other, and a fade from one to the other changes the palette alone. The first colour is black and the last one white.
+50 bitmaps, 10 of them grey, one pair, four palettes: 1,208,039 bytes. It is made of the authors' film, as `squares.dat` is.
+
 ## How the .aep is read
 After Effects CS3, `RIFX`: big-endian chunks as in IFF. Only what this project uses is read. Found by comparing with the film unless it says stored.
 

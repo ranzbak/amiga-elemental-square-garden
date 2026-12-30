@@ -98,8 +98,9 @@ void shapes_calm(void)
 /* The film begins with "60 FPS version" (shape 2 is the 60), and ours has 50: the 60 is crossed out, and a 50 is written beside it with a thick pen. A stroke is a turned square */
 enum { SIXTY = 2, STROKES = 24 };
 static Shown stroke[STROKES]; static Place stroke_at[STROKES]; static int nstrokes;
-static void pen(float x, float y, float to_x, float to_y, float wide, u32 colour)
+static void pen(float x, float y, float to_x, float to_y, float wide, u32 colour)      /* in pixels of 640x360 */
 {
+	const float half = W / 640.f; x *= half; y *= half; to_x *= half; to_y *= half; wide *= half;
 	const float dx = to_x - x, dy = to_y - y, by = wide / __builtin_sqrtf(dx * dx + dy * dy), a = dx * by, b = dy * by;      /* a, b: as long as the pen is wide */
 	Place *const p = stroke_at + nstrokes; Shown *const s = stroke + nstrokes++;
 	p->a = dx + a * .3f; p->b = dy + b * .3f; p->c = -b; p->d = a; p->x = x - a * .15f + b * .5f; p->y = y - b * .15f - a * .5f;
@@ -194,7 +195,7 @@ int shape_faint(const Shown *s)
 /* gives if it can be seen, and 2 if it hides all */
 static int show(Shown *s, Place *at, Place *one, const u8 *use, const u8 *node, float time, int picture)
 {
-	enum { SLOW = 1 << 12 };                /* 1/32 pixel of ours, in the file's units: what goes less than that takes steps, with a look at it for each */
+	enum { SLOW = (1 << 12) * 640 / W };    /* 1/32 pixel of ours, in the file's units: what goes less than that takes steps, with a look at it for each */
 	const int flags = u2(use + 2), places = flags & BENT ? 3 : flags & BLUR ? 2 : 1, values = flags & TURNS ? 6 : 4, all = places * values + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0);
 	const u8 *const after = node + 4 + 4 * all;
 	const int start = u2(node), pictures = u2(node + 2), end = pictures ? start + pictures : 0xffff;

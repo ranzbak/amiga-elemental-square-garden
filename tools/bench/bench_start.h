@@ -15,5 +15,3 @@ __asm__(
 "int 1\n int 2\n int 3\n int 4\n int 5\n int 6\n int 7\n"
 " .globl stamp\nstamp: nop\n move.w #1,0x0100F108\n nop\n rts\n"
 ".text\n");
-void *memset(void *d, int v, unsigned long n) { u8 *p = d; while (n--) { *p++ = v; __asm__ volatile(""); } return d; }
-void *memcpy(void *d, const void *s, unsigned long n) { u8 *p = d; const u8 *q = s; while (n--) { *p++ = *q++; __asm__ volatile(""); } return d; }
