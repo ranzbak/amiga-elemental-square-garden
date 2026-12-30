@@ -5,6 +5,8 @@ Amiga port by Kloot (2026), made without the original authors and not endorsed b
 The film HBC-00002 was shown at Assembly 2008: http://www.pouet.net/prod.php?which=51146
 Its idea, design, animation and music are the authors' work. Mistakes in this version are ours.
 
+squares.dat, seen.dat and garden.snd belong beside the program.
+
 Needs an OpenAARS board with a 68080 and its 3D engine (compatible with Maggie 3D), Picasso96 with a
 640x480 mode of 16 bits, and 40 MB of memory. Sound through AHI (Toccata), or Paula.
 

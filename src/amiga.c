@@ -36,7 +36,7 @@ struct Device *TimerBase;
 struct UtilityBase *UtilityBase;                /* for Stricmp() */
 static struct Library *P96Base;
 
-__attribute__((used)) static const char ver[] = "$VER: Garden 0.3 (30.12.2026)";
+__attribute__((used)) static const char ver[] = "$VER: Garden 0.4 (30.12.2026)";
 enum { FILM_SECONDS = 79 };
 
 void *memset(void *d, int v, unsigned long n) { u8 *p = d; while (n--) { *p++ = v; __asm__ volatile(""); } return d; }
@@ -324,6 +324,7 @@ static void music_stop(void)
 
 /* ----------------------------------------------------------------- the files */
 /* squares.dat, the shapes and how they move, and behind it seen.dat, which of them can be seen: all of it stays in memory. It goes without the second one, too, but slower */
+static BOOL seen;                                          /* seen.dat is there */
 static const char *film_load(void)
 {
 	const BPTR f = Open((STRPTR)"PROGDIR:squares.dat", MODE_OLDFILE);
@@ -337,7 +338,10 @@ static const char *film_load(void)
 	else {
 		memcpy(dat, head, sizeof head);
 		if (Read(f, dat + 12, head[11] - sizeof head) != (LONG)(head[11] - sizeof head)) err = "squares.dat is too short.";
-		else if (!(more && Read(g, (UBYTE *)dat + head[11], more) == more && shapes_open(dat, head[11] + more)) && !shapes_open(dat, head[11])) err = "squares.dat is damaged.";
+		else {
+			seen = more && Read(g, (UBYTE *)dat + head[11], more) == more && shapes_open(dat, head[11] + more);
+			if (!seen && !shapes_open(dat, head[11])) err = "squares.dat is damaged.";
+		}
 	}
 	Close(f); if (g) Close(g);
 	return err;
@@ -608,6 +612,7 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 		VPrintf((STRPTR)"  %ld pictures; %ld took longer than 1/20 s, %ld of them longer than 1/15 s\n", a);
 		TENTHS(0, (LONG)(10.f * efreq / frame + .5f)); a[2] = (LONG)pace; TENTHS(3, MS(making, 1000));
 		VPrintf((STRPTR)"  %ld.%ld frames a second by %s; the textures took %ld.%ld s to make\n", a);
+		if (!seen) VPrintf((STRPTR)"  SLOWER THAN IT CAN BE: no seen.dat that belongs to squares.dat\n", 0);
 		a[0] = (LONG)(viaahi ? ahiname : "Paula"); TENTHS(1, (LONG)(10 * from)); TENTHS(3, (LONG)(10 * t)); a[6] = MS(begin, 10); a[5] = a[6] / 1000; a[6] %= 1000;
 		VPrintf((STRPTR)"  played by %s, from second %ld.%ld to %ld.%ld in %ld.%03ld s\n", a);
 		if (silent) { TENTHS(0, (LONG)(10 * silent)); VPrintf((STRPTR)"  THE SOUND STOPPED at second %ld.%ld: AHI did not call any more, and the E clock went on alone\n", a); }
