@@ -37,3 +37,15 @@ To solve:
 - Soft edges and blur need more than fills: how much of the film can do without them is E04's count.
 
 First, before any of it: a small program that measures on the board how fast the blitter fills with the display on, fed by the CPU and fed by the copper, and how much slower the CPU's own work gets meanwhile. The way that wins there is built.
+
+## 2026-12-30: 1 and 2 are made, the board run is open
+`Garden AGA` and `BlitTest` ([docs/aga.md](../../docs/aga.md) has the way, the figures and what a picture costs). What came out otherwise than planned:
+- **Five planes, not four:** the fifth takes the mean difference from 0.535 to 0.484 of 255 for 1.4 KB more a picture; a sixth gives 0.02 more. Counted.
+- **A plane that alone says white is not needed:** the CPU writes only the longs that this buffer does not show yet, 7.6 KB a picture on average, not 36.
+- **Small shapes:** level 30 for the whole film (3 pixels of white at this size). It makes the city's worst pictures nearer to the film, not farther.
+- **Merging shapes on the PC was not done:** the clocks do not ask for it, so it was not counted either.
+- **A rectangle in the copper's list is 148 bytes, not 92:** a wait before each plane, both halves of the pointer, and the place where the copper starts again.
+- The text lines that fall in were the dearest pictures, not the city.
+
+What Paul runs on the board: `BlitTest` (a photo of the table), then `Garden AGA STATS`. Not done, because it needs the board: exits by the mouse and F10 (the emulator's script cannot press them). Point 3 is decided by the table; the CPU's whole traffic to chip RAM is what a blitter could take over at 320x180, so it is more likely to pay
+for 640x360.

@@ -41,15 +41,13 @@ From the same table: the engine takes 24, 45, 175 and 869 clocks for a run of 8,
 If the engine does not end, the CPU goes on with the next picture and STATS says so (Masagin: `honig_run()`).
 
 ### AGA
-The engine cannot reach chip RAM. Two ways, from the same list of shapes; which one is the default is decided by a board run of both:
-1. **CPU**: spans, and Masagin's way to the bitplanes, changed parts only.
-2. **Blitter** (`BLITTER`; Paul, 2026-12-29): it fills the upright rectangles, straight into the bitplanes, with the first and last word's masks for the edges. It runs while the CPU works out the next shapes. What is turned or an outline: its edges are drawn as lines and the blitter fills between them, or the CPU draws it, whichever is quicker.
+The engine cannot reach chip RAM, so the CPU draws: `Garden AGA`, 320x180 in five bitplanes, the OS off and back at the end. [aga.md](aga.md) has how, the picture's error and what it costs.
 
+The blitter is the second way, and is not made: `BlitTest` measures first whether it pays (E06). It would fill the upright rectangles while the CPU works out the next shapes.
 - What is known: a blit that only writes takes two colour clocks a word, so 3.5 MB a second at most on an A1200. The CPU writes 7.0 there (measured on the board). So the blitter wins by running beside the CPU and by touching little, not by its rate: one bitplane of 640x360 takes it 8 ms, four take 32.
-- So the palette is made for few planes. To try first: plane 0 alone says white, whatever the others hold, and the other three hold black and seven greys for blurred edges. A white area is then one plane, not four.
-- Not known: whether the core's blitter keeps the A1200's rate with this screen on. E06 measures that first.
-- The two parts with colour are bitmaps with a palette of their own, in both ways.
-- The OS is off, and comes back at the end.
+- Not known: whether the core's blitter keeps the A1200's rate with this screen on, and what the CPU loses meanwhile.
+- The CPU already writes only the longs that change: 7.6 KB a picture on average. That much is left for a blitter to take over, and no more.
+
 Taken from Masagin (`../masagin`, the engine's part from its branch `honig`: src/honig.c, tools/honig): the Amiga program, sound, copy routines, c2p, AMMX macros, bench, tests. See its docs/reuse.md.
 
 ## How we know that it is right

@@ -1,6 +1,6 @@
 # Elemental Square Garden for the Amiga
 
-A real-time remake of *HBC-00002: Elemental Square Garden* by ½-bit Cheese (Assembly 2008, short film), for 68080 (OpenAARS) and other 68040/68060 Amigas with an FPU.
+A real-time remake of *HBC-00002: Elemental Square Garden* by ½-bit Cheese (Assembly 2008, short film), for the 68080 of the OpenAARS board: on a graphics card with its 3D engine, or on AGA.
 The film was made in After Effects; its project file came with the release. Here its shapes and their movement are a data file, and a small vector engine draws them.
 
 ## Credits
@@ -14,8 +14,8 @@ maxon released the work files with the film and allows to use and alter them for
 
 ## State
 
-The film runs from start to end on a Picasso96 screen with sound, drawn by the 3D engine. On the board version 0.2 showed 47.6 pictures a second on average, and 12 of its 3773 pictures took longer than 1/20 s ([docs/board.md](docs/board.md)); the versions after it have run in the emulator only. How it works: [docs/design.md](docs/design.md), [docs/engine.md](docs/engine.md).
-What is being done: [plan/](plan/README.md). Without the 3D engine, and on AGA, it does not run yet (E04, E06).
+The film runs from start to end with sound: on a Picasso96 screen at 640x360, drawn by the 3D engine, or on AGA at 320x180, drawn by the CPU. On the board version 0.2 showed 47.6 pictures a second on average, and 12 of its 3773 pictures took longer than 1/20 s ([docs/board.md](docs/board.md)); the versions after it have run in the emulator only. AGA has not run on the board yet; from the simulator 50 pictures a second are expected for 85 % of the film, 20 or more for all but six pictures, and 15 or more for all ([docs/aga.md](docs/aga.md)).
+How it works: [docs/design.md](docs/design.md), [docs/engine.md](docs/engine.md), [docs/aga.md](docs/aga.md). What is being done: [plan/](plan/README.md). On a graphics card without the 3D engine it does not run yet (E04).
 
 ## Build
 
@@ -29,13 +29,13 @@ The film's release, with its After Effects project, is not in this repository an
     mkdir -p ~/.cache/esg/orig/x && unzip -q ~/.cache/esg/orig/esg.zip -d ~/.cache/esg/orig/x
     make dist
 
-That takes about 4 minutes, most of it for `build/squares.dat`, the shapes. `build/garden.zip` then has the drawer `Garden` with the program, `squares.dat`, `seen.dat` (which of the shapes can be seen), `garden.snd` (the film's own track) and an icon. The three data files come from the authors' film: do not publish them.
+That takes about 4 minutes, most of it for `build/squares.dat`, the shapes. `build/garden.zip` then has the drawer `Garden` with the program, `squares.dat`, `seen.dat` (which of the shapes can be seen), `aga.dat` (the bitmaps for AGA), `garden.snd` (the film's own track), an icon, and `BlitTest`. The four data files come from the authors' film: do not publish them.
 
 `make test` is a quick test, `make check` the long one (its needs are in the Makefile's first lines).
 
 ## Run
 
-On an OpenAARS with a 68080 and its 3D engine, Picasso96 with a 640x480 mode of 16 bits, and 40 MB of memory: unpack the zip, then a click on the icon, or in a shell
+Unpack the zip, then a click on the icon, or in a shell
 
     cd Garden
     Garden STATS
@@ -44,6 +44,7 @@ On an OpenAARS with a 68080 and its 3D engine, Picasso96 with a 640x480 mode of 
 |---|---|
 | `STATS` | at the end: pictures a second for each part of the film, the slowest picture and its second, and where the time went |
 | `FROM seconds`, `TIME seconds` | where to begin, and for how long |
+| `AGA` | AGA, also if there is a graphics card with the 3D engine |
 | `PAULA` | sound from Paula, also if there is AHI |
 | `STROBE` | the original's strobe behind the big black square, 50 to 57 s: 15 flashes a second. Without it the background stays steady there |
 | `HELP` | prints the options and the keys, and ends |
@@ -52,7 +53,13 @@ On an OpenAARS with a 68080 and its 3D engine, Picasso96 with a 640x480 mode of 
 
 The film's title says "60 FPS version". This one shows 50 a second at most, so its 60 is crossed out for a 50.
 
+It needs an FPU (a 68080, 68040 or 68060) and one of these:
+- **RTG:** the board's 3D engine, Picasso96 with a 640x480 mode of 16 bits, and 40 MB of memory. Sound through AHI (Toccata) or Paula. The OS stays alive.
+- **AGA:** a screen of 320x256 (PAL; on NTSC the film runs at up to 60 pictures a second), 16 MB of fast RAM and 0.3 MB of chip RAM. Sound from Paula. The OS is off while the film runs. The program takes it by itself if the RTG way is not there.
+
 F1 shows or hides the pictures a second; Esc, F10, Ctrl-C or a mouse button end the film.
+
+`BlitTest`, in the same drawer, is for the makers: a black screen for some 8 seconds, then one table that says how fast this Amiga's blitter and CPU fill rectangles in chip RAM ([docs/aga.md](docs/aga.md)). It needs AGA, a 68020 and 0.6 MB, and no FPU.
 
 In the emulator (FS-UAE with the 68080 and the 3D engine; its speed says nothing), from its folder:
 
