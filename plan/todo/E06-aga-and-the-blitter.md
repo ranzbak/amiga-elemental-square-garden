@@ -1,0 +1,19 @@
+# E06 AGA, with the CPU and with the blitter
+
+After E04. docs/design.md, "AGA", has the screen and the two ways. 50 pictures a second at most, three buffers, Paula, the OS off and back at the end.
+
+## The copper feeds the blitter (Paul, 2026-12-30)
+The CPU writes a list of blits to chip RAM and goes on with the next picture; the copper waits for the blitter and starts each blit. So the CPU never waits for the blitter and takes no interrupt per blit.
+
+Worked out, not measured:
+- A rectangle in four bitplanes is about 23 copper instructions: masks and modulo once, then pointer, minterm, size and a wait for each plane. That is 92 bytes: 100 rectangles are 9 KB, 1.3 ms for the CPU to write at 7 MB/s, and about 2.6 ms for the copper to read.
+- What is large costs the blitter: one bitplane of 640x360 is 8 ms (design.md), so it should fill only what changed.
+- The city has up to 960 shapes: its lists would be too long. There the CPU draws, or only what is seen gets a blit.
+
+To solve:
+- The copper starts again at each vertical blank, also in the middle of the blits. Plain fills may be done twice without harm: so the list is in blocks, each one first makes itself the place where the copper starts again, and has the display's registers in it. Blits that read what is there (XOR, OR with soft edges) may not be done twice.
+- The end of a list: a last blit's end must be known before the buffer is shown. The list itself can switch the bitplane pointers or ask for one copper interrupt.
+- Order: what the CPU draws over or under a blit must wait for it. Best is a picture, or a band of it, that is all of one of them.
+- Soft edges and blur need more than fills: how much of the film can do without them is E04's count.
+
+First, before any of it: a small program that measures on the board how fast the blitter fills with the display on, fed by the CPU and fed by the copper, and how much slower the CPU's own work gets meanwhile. The way that wins there is built.
