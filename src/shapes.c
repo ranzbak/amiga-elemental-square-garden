@@ -58,6 +58,21 @@ static void go_to(int picture)
 	nactive = n;
 }
 
+/* A strobe: a square all over the picture for two pictures, and again within four. The scene goes on under it, so the squares are only left out */
+void shapes_calm(void)
+{
+	enum { NEAR = 1 << 15 };                /* half a pixel of the film */
+	u8 *last = 0; int i, at = 0;
+	for (i = 0; i < nuses; i++) {
+		u8 *const use = (u8 *)USE(i); const u8 *const p = film + u4(use + 12) + 4; const int start = u2(use + 8);
+		const int x = u4(p), y = u4(p + 4), a = u4(p + 8), d = u4(p + 12);
+		if (u2(use) || u2(use + 2) != (UPRIGHT | OPAQUE) || u2(use + 10) > 2 || x > NEAR || y > NEAR || x + a < (1280 << 16) - NEAR || y + d < (720 << 16) - NEAR) continue;
+		if (last && start - at <= 4) last[10] = last[11] = use[10] = use[11] = 0;       /* how many pictures it is there */
+		last = use; at = start;
+	}
+	was = -1; none();
+}
+
 INLINE float distance(float a, float b) { return __builtin_fabsf(a - b); }
 /* the furthest that a corner is from the other's */
 static float far_(const Place *p, const Place *q)
