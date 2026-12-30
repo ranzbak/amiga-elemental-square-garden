@@ -1,6 +1,6 @@
 /* play squares.dat first count step > raw RGB pictures of 640x360: the player's own code, with the model of the engine. step: pictures between two of them.
    play squares.dat first count step costs : instead what each asks of the engine: picture, clocks, spans, pixels; and of the CPU: the counts of src/shapes.h.
-   calm, as the last word: without the strobes */
+   amiga, as the last word: what the Amiga program changes: no strobes, and 50 FPS in the title */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,11 +14,12 @@ int main(int n, char **v)
 	static u8 out[W * H * 3];
 	FILE *const f = n > 4 ? fopen(v[1], "rb") : NULL;
 	long size; u8 *dat; int i, p;
-	if (!f) return fprintf(stderr, "play squares.dat first count step [costs] [calm]\n"), 1;
+	if (!f) return fprintf(stderr, "play squares.dat first count step [costs] [amiga]\n"), 1;
 	fseek(f, 0, SEEK_END); size = ftell(f); rewind(f); dat = malloc(size); if (fread(dat, 1, size, f) != (size_t)size) return 1;
 	seen_mem = calloc(1, SEEN_BYTES);
-	if (!shapes_open(dat, size) || !engine_open(malloc(ENGINE_LISTS), malloc(ENGINE_TEXTURES), big)) return fprintf(stderr, "not the file, or no room\n"), 1;
-	if (n > 5 && !strcmp(v[n - 1], "calm")) { shapes_calm(); n--; }
+	if (!shapes_open(dat, size)) return fprintf(stderr, "not the file\n"), 1;
+	if (n > 5 && !strcmp(v[n - 1], "amiga")) { shapes_calm(); shapes_fifty(); n--; }
+	if (!engine_open(malloc(ENGINE_LISTS), malloc(ENGINE_TEXTURES), big)) return fprintf(stderr, "no room\n"), 1;
 	for (p = 0; p < atoi(v[3]); p++) {
 		const float time = atof(v[2]) + p * atof(v[4]);
 		memset(counts, 0, sizeof counts);

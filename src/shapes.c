@@ -15,6 +15,10 @@ const u8 *film;
 int film_pictures;
 static const u8 *uses, *shapes, *starts;
 static int nuses, next, nactive, free_, was;
+/* What makes a difference in the picture, from tools/seen.c: for each run of pictures the first one, how many, the use, how many of its nodes are over by then, and how much it stands out. It lies behind the
+   file in memory; without it each use is a run */
+static const u8 *runs; static int nruns;
+int shapes_limit;
 /* Each use of this picture has a slot. What does not move for some time stays there as it is, without a look at the file: this is most of a picture with hundreds of shapes. If it moves inside the picture
    too its places are in other ones, so that a slot has 64 bytes: all that is looked at has to stay in the CPU's cache */
 typedef struct { Shown s; Place at; } Slot;
@@ -27,12 +31,28 @@ static void none(void) { for (next = nactive = free_ = 0; nactive < MOSTSHOWN; n
 int shapes_open(const void *dat, u32 size)
 {
 	film = dat;
-	if (size < 48 || u4(film) != 0x45534753 || u2(film + 4) != 1 || u4(film + 44) != size) return 0;
+	if (size < 48 || u4(film) != 0x45534753 || u2(film + 4) != 1 || u4(film + 44) > size) return 0;
 	film_pictures = u4(film + 12); shapes = film + u4(film + 20); nuses = u4(film + 24); uses = film + u4(film + 28); starts = film + u4(film + 32);
+	runs = 0; nruns = nuses;
+	if (size > u4(film + 44)) {
+		const u8 *const p = film + u4(film + 44); const u32 rest = size - u4(film + 44);
+		if (rest < 8 || u4(p) != 0x45534756 || (rest - 8) / RUN < u4(p + 4)) return 0;
+		runs = p + 8; nruns = u4(p + 4);
+	}
 	was = -1; none();
 	return !u2(shapes + 4);
 }
 
+INLINE int node_size(int flags) { return 4 + 4 * ((flags & BENT ? 3 : flags & BLUR ? 2 : 1) * (flags & TURNS ? 6 : 4) + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0)); }
+#define USE(k) (uses + 20 * u2(starts + 2 * (k)))
+INLINE int start_of(int k) { return u2(runs ? runs + RUN * k : USE(k) + 8); }
+/* the picture where it is over; at once for what does not stand out */
+INLINE int end_of(int k)
+{
+	const u8 *const r = runs + RUN * k;
+	if (!runs) return u2(USE(k) + 8) + u2(USE(k) + 10);
+	return u2(r) + ((int)u2(r + 8) < shapes_limit || !u2(uses + 20 * u2(r + 4) + 10) ? 0 : u2(r + 2));
+}
 static void go_to(int picture)
 {
 	int i, j, n;
@@ -40,19 +60,18 @@ static void go_to(int picture)
 	was = picture;
 	for (i = 0; i < nactive && active[i].end > picture; i++) ;
 	for (n = i; i < nactive; i++) if (active[i].end > picture) active[n++] = active[i]; else unused[--free_] = active[i].slot;
-#define USE(k) (uses + 20 * u2(starts + 2 * (k)))
-	while (next < nuses && (int)u2(USE(next) + 8) <= picture) {
+	while (next < nruns && start_of(next) <= picture) {
 		/* those that begin in one picture are in drawing order: from the last one on they and the ones that are there go to their places */
-		const int start = u2(USE(next) + 8), first = next; int added = 0;
-		for (; next < nuses && (int)u2(USE(next) + 8) == start; next++) added += start + (int)u2(USE(next) + 10) > picture;
+		const int start = start_of(next), first = next; int added = 0;
+		for (; next < nruns && start_of(next) == start; next++) added += end_of(next) > picture;
 		if (n + added > MOSTSHOWN) continue;
 		for (i = n - 1, n += added, j = next; j-- > first; ) {
-			const int use = u2(starts + 2 * j), end = start + u2(USE(j) + 10);
+			const int use = u2(runs ? runs + RUN * j + 4 : starts + 2 * j), end = end_of(j); const u8 *const u = uses + 20 * use;
 			if (end <= picture) continue;
 			for (; i >= 0 && active[i].use > use; i--) active[i + added] = active[i];
 			added--;
 			active[i + 1 + added].use = use; active[i + 1 + added].end = end; active[i + 1 + added].slot = unused[free_++];
-			nodes[active[i + 1 + added].slot] = film + u4(USE(j) + 12); slot[active[i + 1 + added].slot].s.until = 0;
+			nodes[active[i + 1 + added].slot] = film + u4(u + 12) + (runs ? u2(runs + RUN * j + 6) * node_size(u2(u + 2)) : 0); slot[active[i + 1 + added].slot].s.until = 0;
 		}
 	}
 	nactive = n;
@@ -71,6 +90,33 @@ void shapes_calm(void)
 		last = use; at = start;
 	}
 	was = -1; none();
+}
+
+/* The film begins with "60 FPS version" (shape 2 is the 60), and ours has 50: the 60 is crossed out, and a 50 is written beside it with a thick pen. A stroke is a turned square */
+enum { SIXTY = 2, STROKES = 24 };
+static Shown stroke[STROKES]; static Place stroke_at[STROKES]; static int nstrokes;
+static void pen(float x, float y, float to_x, float to_y, float wide, u32 colour)
+{
+	const float dx = to_x - x, dy = to_y - y, by = wide / __builtin_sqrtf(dx * dx + dy * dy), a = dx * by, b = dy * by;      /* a, b: as long as the pen is wide */
+	Place *const p = stroke_at + nstrokes; Shown *const s = stroke + nstrokes++;
+	p->a = dx + a * .3f; p->b = dy + b * .3f; p->c = -b; p->d = a; p->x = x - a * .15f + b * .5f; p->y = y - b * .15f - a * .5f;
+	s->at = p; s->colour = colour; s->fade = s->bend = 1; s->places = 1; s->flags = OPAQUE | TURNS; s->seen = 1;
+	s->x0 = p->x + least(p->a, 0) + least(p->c, 0); s->x1 = p->x + most(p->a, 0) + most(p->c, 0); s->y0 = p->y + least(p->b, 0) + least(p->d, 0); s->y1 = p->y + most(p->b, 0) + most(p->d, 0);
+}
+void shapes_fifty(void)
+{
+	static const u8 five[][2] = { { 54, 0 }, { 14, 2 }, { 8, 6 }, { 5, 38 }, { 10, 40 }, { 22, 35 }, { 40, 37 }, { 51, 49 }, { 51, 66 }, { 41, 80 }, { 22, 86 }, { 0, 78 } },
+		zero[][2] = { { 104, 0 }, { 89, 7 }, { 80, 25 }, { 78, 46 }, { 83, 68 }, { 95, 82 }, { 111, 84 }, { 124, 72 }, { 130, 50 }, { 128, 26 }, { 119, 8 }, { 104, 0 } };
+	const u8 (*const digit[2])[2] = { five, zero }; static const int points[2] = { sizeof five / 2, sizeof zero / 2 };
+	int i, k;
+	_Static_assert(2 + sizeof five / 2 - 1 + sizeof zero / 2 - 1 == STROKES, "STROKES");
+	nstrokes = 0;
+	pen(196, 128, 452, 70, 30, 0); pen(190, 129.4f, 458, 68.6f, 14, 0xffffff);
+	for (k = 0; k < 2; k++) for (i = 1; i < points[k]; i++) {
+		const u8 *const p = digit[k][i - 1], *const q = digit[k][i];
+#define PAPER(p) 470 + .98f * (p)[0] + .17f * (p)[1], 62 - .17f * (p)[0] + .98f * (p)[1]
+		pen(PAPER(p), PAPER(q), 19, 0xffffff);
+	}
 }
 
 INLINE float distance(float a, float b) { return __builtin_fabsf(a - b); }
@@ -202,11 +248,13 @@ int shapes_at(float time)
 		const int k = active[i].slot; Slot *const a = slot + k; const Shown *const s = &a->s; float x0, x1, y0, y1, area; int m;
 		if (s->until <= picture) {
 			const u8 *const use = uses + 20 * active[i].use, *node = nodes[k];
-			const int flags = u2(use + 2), size = 4 + 4 * ((flags & BENT ? 3 : flags & BLUR ? 2 : 1) * (flags & TURNS ? 6 : 4) + (flags & BENT ? 1 : 0) + (flags & FADES ? 1 : 0));
+			const int size = node_size(u2(use + 2));
 			while (u2(node + 2) && (int)(u2(node) + u2(node + 2)) <= picture) node += size;
 			nodes[k] = node; a->s.seen = show(&a->s, ways[k], &a->at, use, node, time, picture);
 		}
-		if (!s->seen || hidden) continue;
+		if (hidden) continue;
+		if (s->number == SIXTY && n > nstrokes) for (j = nstrokes; j--; ) list[--n] = stroke + j;
+		if (!s->seen) continue;
 		for (j = 0; j < nover && !(s->x0 >= over[j].x0 && s->x1 <= over[j].x1 && s->y0 >= over[j].y0 && s->y1 <= over[j].y1); j++) ;
 		if (j < nover) continue;
 		list[--n] = s; shown_bent += s->places == 3; shown_others += s->number || (s->colour >> 8 ^ s->colour) & 0xffff || s->fade < 1 && s->x1 - s->x0 >= W;

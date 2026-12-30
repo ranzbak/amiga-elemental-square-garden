@@ -518,6 +518,7 @@ static __attribute__((noinline)) const char *run(int stats, long start, long sec
 	say("Loading the shapes ...\n");
 	if ((err = film_load())) return err;
 	if (!strobe) shapes_calm();
+	shapes_fifty();
 	say("Loading the sound ...\n");
 	if ((err = sound_load())) return err;
 	say("Making the textures ...\n");
