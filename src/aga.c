@@ -216,7 +216,7 @@ static void lay_still(const Shown *s)
 		}
 	}
 }
-/* The picture if some fall. 0: none does, or something lies over one */
+/* The picture if some fall. 0: none does, or something of another colour lies over one: with the same colour it does not matter which is above */
 static int falling_picture(const Shown *const *s, int n)
 {
 	enum { MOST = 32 };
@@ -225,7 +225,7 @@ static int falling_picture(const Shown *const *s, int n)
 	if (n > MANY) return 0;
 	for (i = 0; i < n; i++) {
 		if (m < MOST && falls(s[i])) { if (__builtin_fabsf(way_of(s[i])) >= FALLS || m && fast[m - 1]->number == s[i]->number) worth = 1; fast[m++] = s[i]; continue; }
-		for (j = 0; j < m; j++) if (!apart(s[i], fast[j])) return 0;
+		for (j = 0; j < m; j++) if ((s[i]->colour != fast[j]->colour || s[i]->flags & ADDS) && !apart(s[i], fast[j])) return 0;
 		rest[k++] = s[i];
 	}
 	if (!worth) return 0;
