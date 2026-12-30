@@ -44,3 +44,7 @@ The film on a Picasso96 screen, 640x360 in 16 bits: the 3D engine if it is there
 - **The title** (Paul, 2026-12-30): the 60 of "60 FPS version" is crossed out and a 50 is written beside it, by `shapes_fifty()`. `squares.dat` stays the film's.
 - **The strobe** (Paul saw it flicker, and wants a choice, 2026-12-30): from picture 3006 to 3441 the film lays a square over all of the picture for 2 of every 4 pictures, first red, then black: 15 flashes a second. `STROBE` shows them; without it `shapes_calm()` leaves them out, and what is under them is seen all the time. Single flashes and those further apart stay (the city has about 5 a second for three seconds), so the film without `STROBE` is **not** safe for people with photosensitive epilepsy, and says so.
 - **Version 0.4** (2026-12-30): with E03's `seen.dat`, which has to lie beside `squares.dat`. Without it the film runs all the same, but slower, and `STATS` says so. On the card only `Garden`, `seen.dat` and `ReadMe` are new since 0.2. By E03's formula 99.9 % of the pictures are within 1/20 s and none is over 1/15 s; still to be proven on the board.
+
+## Result (2026-12-30)
+Garden 0.4 on the board, by Paul: 49.4 pictures a second, none of 3908 over 1/20 s, the slowest 45.7 ms (docs/board.md). No flicker or tearing seen; F1, Esc and F10 work. The card's raster is found (50.1 frames a second).
+Not tried on the board: a mouse button, Ctrl-C, the start from the icon. The keys and arguments on AGA belong to E06.

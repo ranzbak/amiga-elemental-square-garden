@@ -24,7 +24,7 @@ OpenAARS, AP68080 at 113.44 MHz, 3D engine Honig, Picasso96. By Paul, with `Gard
 - Played by Paula, 79.0 s of film in 79.163 s; the sound takes 0.7 % of the processor (Toccata with 0.2: 7.1 %). The textures took 8.2 s.
 - Against 0.2: the city 45.1 for 32.1, the slowest picture 45.7 ms for 70.8, over 1/20 s none for 12. What of that is `seen.dat`, what the newer core and what Paula was not measured apart. Expected for the slowest was 43 ms (at 49.7 s).
 - The titles' lists take longer than with 0.2 (3.0 for 0.6 ms); the 60 that is crossed out is new there. No picture is late by it.
-- Not said yet: how it looks (tearing, flicker), the keys, and the Toccata on this core.
+- Paul saw no flicker and no tearing; F1, Esc and F10 work. Not tried: the Toccata on this core.
 
 ## The first: Garden 0.2 (c048e9f, engine 7cc3b8f; the later 2e29572 draws the same), 640x360, Toccata Fast 16 bit stereo++, without `STROBE`, core m3a, 2026-12-30
 **47.6 pictures a second**, 3773 pictures for 79.0 s. **12 took longer than 1/20 s, 3 of them longer than 1/15 s.** Lists 5.7 ms, engine 4.8, flip and wait 10.5.
