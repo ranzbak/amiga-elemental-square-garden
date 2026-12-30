@@ -456,7 +456,7 @@ def write(out, shapes, uses):
     for s in shapes.all:
         if not isinstance(s, list):
             stable += struct.pack('>I2H', len(points), *s.size)
-            q = s.quantize(256, dither=Image.Dither.NONE)
+            q = s.quantize(256, kmeans=1, dither=Image.Dither.NONE)     # without kmeans the few browns of a piece of cheese share one grey
             colours = (q.getpalette() + [0] * 768)[:768]
             points += b''.join(b'\0' + bytes(colours[i:i+3]) for i in range(0, 768, 3)) + q.tobytes()
             points += b'\0' * (-len(points) % 4)
