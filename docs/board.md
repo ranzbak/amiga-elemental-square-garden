@@ -20,7 +20,7 @@ OpenAARS, AP68080 at 113.44 MHz, 3D engine Honig, Picasso96. By Paul, with `Gard
 | cheese | 50.1 | 0.1 | 5.7 | 20.3 | 78.4 |
 
 - Read from a photo; a digit or two may be wrong. The same speed as 0.4: the lists and the engine take what they took.
-- Played by Natty, 79.0 s of film in 78.675 s (its period of 80 is 0.5 % fast), 0.0 % of the processor (Paula 0.7, Toccata 7.1). The film running faster by that is why there are 30 pictures less.
+- Played by Natty, 79.0 s of film in 78.675 s (its period of 80 is 0.5 % fast), 0.0 % of the processor (Paula 0.7, Toccata 7.1). The film is over 0.49 s sooner than with Paula: 24 of the 30 pictures that are missing against 0.4.
 - The textures took 8.1 s.
 
 ## Garden 0.4 (7e773ed), 640x360, Paula, without `STROBE`, core m6a as far as known, 2026-12-30
