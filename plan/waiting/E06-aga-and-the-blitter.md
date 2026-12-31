@@ -1,4 +1,4 @@
-Waits for the board: a photo of `BlitTest`'s table and one of `Garden AGA STATS`; then point 3 is decided.
+Waits for: Paul's word on the AGA picture. Then done.
 
 # E06 AGA, with the CPU and with the blitter
 
@@ -51,3 +51,4 @@ First, before any of it: a small program that measures on the board how fast the
 
 What Paul runs on the board: `BlitTest` (a photo of the table), then `Garden AGA STATS`. In FS-UAE: the whole film, Esc, Ctrl-C, no graphics card (then AGA by itself), and RTG afterwards. Not tried, for the emulator's script cannot do it: the start from the icon, the mouse button, F1 and F10. Point 3 is decided by the table; the CPU's whole traffic to chip RAM is what a blitter could take over at 320x180, so it is more likely to pay
 for 640x360.
+- 2026-12-31, point 3 decided by the board run (49.5 a second, none over 1/20 s): the CPU's way stays, no blitter on the AP68080. `BlitTest`'s table is now for E09 only.

@@ -1,6 +1,28 @@
 # Runs on the board
 OpenAARS, AP68080 at 113.44 MHz, 3D engine Honig, Picasso96. By Paul, with `Garden STATS`.
 
+## Garden 0.5 (526a35a), AGA 320x180, drawn by the CPU, Natty, without `STROBE`, core image i4a, 2026-12-31
+**49.5 pictures a second**, 3894 pictures for 79.0 s, at most 50 being possible. **None took longer than 1/20 s.** Drawing 6.9 ms, 7.4 KB to chip RAM, flip and wait 13.3.
+
+| part | a second | drawing, ms | KB to chip RAM | the slowest, ms | at second |
+|---|---|---|---|---|---|
+| titles | 48.0 | 12.8 | 7.8 | 45.9 | 5.3 |
+| boxes | 49.9 | 4.7 | 8.6 | 23.6 | 7.0 |
+| towers | 49.9 | 2.4 | 7.5 | 20.0 | 22.5 |
+| bowling | 49.9 | 6.6 | 5.9 | 22.9 | 31.4 |
+| four squares | 49.9 | 2.9 | 6.8 | 27.3 | 35.8 |
+| white | 49.9 | 5.7 | 5.9 | 26.1 | 44.4 |
+| city | 49.9 | 12.8 | 10.8 | 26.1 | 47.2 |
+| grid | 49.9 | 7.4 | 6.4 | 20.1 | 53.4 |
+| donut | 48.9 | 5.6 | 9.3 | 36.3 | 62.6 |
+| tunnel | 49.9 | 6.8 | 6.0 | 24.8 | 65.3 |
+| days | 48.2 | 8.4 | 6.7 | 40.7 | 69.4 |
+| cheese | 49.6 | 7.3 | 8.0 | 25.1 | 77.1 |
+
+- Read from a photo; a digit or two may be wrong.
+- Quicker than expected: that was a slowest picture of about 16 a second (it is 22, at 5.3 s) and 85 % within 1/50 s. A picture that misses a frame can be made up for here by the third buffer, which the estimate did not count; why else was not looked into.
+- Played by Natty with the OS off, 79.0 s of film in 78.676 s.
+
 ## Garden 0.5 (526a35a), 640x360, Natty, without `STROBE`, core image i4a (AP68080 6519121), 2026-12-31
 **49.3 pictures a second**, 3878 pictures for 79.0 s, at most 50 being possible. **None took longer than 1/20 s.** Lists 4.9 ms, engine 4.2, flip and wait 11.2.
 

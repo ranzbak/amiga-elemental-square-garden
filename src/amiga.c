@@ -709,7 +709,7 @@ static void say_part(const char *name, const struct Part *p)
 	a[0] = (LONG)name; TENTHS(1, (LONG)(10.f * efreq * p->n / p->all + .5f)); TENTHS(3, MS(p->lists, p->n)); TENTHS(5, MS(p->engine, p->n)); TENTHS(7, MS(p->slowest, 1)); TENTHS(9, (LONG)(10 * p->at));
 	if (aga) {
 		TENTHS(5, (LONG)(p->longs * .04f / p->n + .5f));
-		VPrintf((STRPTR)"%-12s %2ld.%ld fps, drawing %2ld.%ld ms, %2ld.%ld KB to chip RAM; slowest %3ld.%ld ms at %2ld.%ld s\n", a);
+		VPrintf((STRPTR)"%-12s %2ld.%ld fps, drawing %2ld.%ld ms, %2ld.%ld KB; slowest %3ld.%ld ms at %2ld.%ld s\n", a);
 	} else VPrintf((STRPTR)"%-12s %2ld.%ld fps, lists %2ld.%ld ms, engine %2ld.%ld; slowest %3ld.%ld at %2ld.%ld s\n", a);
 }
 
