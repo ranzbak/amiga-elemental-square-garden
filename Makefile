@@ -106,12 +106,15 @@ build/corner_test: tests/corner_test.c src/lines.c src/lines.h src/shapes.h | bu
 	gcc -g -O2 -DHOST -fno-math-errno -Wall -Wextra -Wno-parentheses -o $@ tests/corner_test.c src/lines.c -lm
 build/machine_test: tests/machine_test.c src/machine.h src/adpcm.h | build
 	gcc -g -O1 -fsanitize=address,undefined -fno-sanitize-recover -Wall -Wextra $< -lm -o $@
-test: build/corner_test build/machine_test build/garden.snd build/garden.pcm build/Garden build/play build/play_san build/film.dat build/playaga build/playaga_san build/renderaga68k.elf build/aga.dat
+build/old_test: tests/old_test.c $(AGA) $(wildcard src/*.[ch]) | build
+	gcc -g -O2 -DHOST -fno-math-errno -Wall -Wextra -Wno-parentheses -o $@ tests/old_test.c src/shapes_half.c src/lines_half.c -lm
+test: build/corner_test build/machine_test build/old_test build/garden.snd build/garden.pcm build/Garden build/play build/play_san build/film.dat build/playaga build/playaga_san build/renderaga68k.elf build/aga.dat
 	build/corner_test
 	build/machine_test build/garden.snd build/garden.pcm
 	nice -n 19 build/play_san build/film.dat 0 119 39.7 costs > /dev/null
 	$(PYTHON) tests/test_changes.py build/play build/film.dat
 	nice -n 19 build/playaga_san build/film.dat build/aga.dat 0 126 37.7 costs > /dev/null
+	nice -n 19 build/old_test build/film.dat build/aga.dat 2.4
 	nice -n 19 $(UNICORN) tools/agacheck.py build/renderaga68k.elf build/playaga build/film.dat build/aga.dat 0 367
 
 build:

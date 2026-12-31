@@ -25,8 +25,9 @@ INLINE void put(int cell, int y, const u32 *d, u32 code, int depth)
 	*was = code;
 	for (i = 0; i < depth; i++) if ((old | code) >= AGA_NEW || (old ^ code) >> i & 1) { to_->plane[i][at] = d[i]; to_->longs++; }
 }
-/* of longs that are not all of one colour; the upper bit tells it from a colour */
-INLINE u32 hash(const u32 *d, int depth) { u32 h = 0; int i; for (i = 0; i < depth; i++) h = (h ^ d[i]) * 0x9e3779b1 + (h >> 15); return h | 0x80000000; }
+/* of longs that are not all of one colour; the upper bit tells it from a colour. A product takes nothing down, so the upper half goes down between two of them: with one of them a few pixels that change in two planes,
+   as edges do, had the same hash now and then, and stayed on the screen (Bad Apple, fd7b80d) */
+INLINE u32 hash(const u32 *d, int depth) { u32 h = 0; int i; for (i = 0; i < depth; i++) { h = (h ^ d[i]) * 0x9e3779b1; h = (h ^ h >> 16) * 0x85ebca6b; } return h | 0x80000000; }
 INLINE void planes_of(u32 *d, u32 *to) { int i; c2p32(d); for (i = 0; i < 8; i++) to[c2p_plane[i]] = d[i]; }
 
 static struct { u32 d[8], code; int from; } open_[AGA_CELLS];         /* the last lines of each column, and their first row */
