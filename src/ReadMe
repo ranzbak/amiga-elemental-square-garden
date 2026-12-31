@@ -10,7 +10,7 @@ squares.dat, seen.dat, aga.dat and garden.snd belong beside the program.
 Needs a processor with an FPU, made for the 68080 of the OpenAARS board, and one of these:
   RTG   the board's 3D engine (compatible with Maggie 3D), Picasso96 with a 640x480 mode of 16 bits,
         and 40 MB of memory
-  AGA   16 MB of fast RAM, 27 with Natty/Arne. 320x180. It is taken if there is no RTG as above
+  AGA   20 MB of fast RAM, 31 with Natty/Arne. 320x180. It is taken if there is no RTG as above
 
 Sound from Natty/Arne, the 16-bit audio unit, if there is one; else through AHI (Toccata), 16 bits,
 with RTG only; else from Paula, 8 bits.

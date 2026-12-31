@@ -56,7 +56,7 @@ The film's title says "60 FPS version". This one shows 50 a second at most, so i
 
 It needs an FPU (a 68080, 68040 or 68060) and one of these:
 - **RTG:** the board's 3D engine, Picasso96 with a 640x480 mode of 16 bits, and 40 MB of memory. The OS stays alive.
-- **AGA:** a screen of 320x256 (PAL; on NTSC the film runs at up to 60 pictures a second), 16 MB of fast RAM (27 with Natty) and 0.3 MB of chip RAM. The OS is off while the film runs. The program takes it by itself if the RTG way is not there.
+- **AGA:** a screen of 320x256 (PAL; on NTSC the film runs at up to 60 pictures a second), 20 MB of fast RAM (31 with Natty) and 0.3 MB of chip RAM. The OS is off while the film runs. The program takes it by itself if the RTG way is not there.
 
 Sound comes from Natty, the 16-bit audio unit of the OpenAARS core (compatible with Arne), if there is one; else through AHI (Toccata), 16 bits, with RTG only; else from Paula. [docs/design.md](docs/design.md) says how Natty is used.
 

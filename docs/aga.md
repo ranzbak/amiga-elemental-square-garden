@@ -91,7 +91,7 @@ F1's figures are in the palette's last colour, white; in a fade of the picture t
 Without `AGA` the program takes RTG if Picasso96 has a mode that fits and the 3D engine is there, and AGA if not.
 
 ## Memory
-Counted: 16 MB of fast RAM (`squares.dat` 8.3, `seen.dat` 0.1, `aga.dat` 1.2, the sound for Paula 3.5, the program with its tables 2.8) and 0.3 MB of chip RAM (three screens of 8 planes, the sound's ring, three copper lists). No AHI, no textures and no memory for the 3D engine are taken.
+Fast RAM: 20 MB is enough and 18 is not (tried in FS-UAE, 2026-12-31: a 68040, AGA, no graphics card, no arguments; the memory comes in pieces of 1 MB). Counted before that: 16 MB (`squares.dat` 8.3, `seen.dat` 0.1, `aga.dat` 1.2, the sound for Paula 3.5, the program with its tables 2.8) and 0.3 MB of chip RAM (three screens of 8 planes, the sound's ring, three copper lists). No AHI, no textures and no memory for the 3D engine are taken.
 
 ## BlitTest
 A program of its own, `src/blittest.c`, for one run: it says how fast the blitter fills with a screen like this one on, and with one of 640x360 in four planes; fed by the CPU and fed by a copper list; how much of its speed the CPU keeps meanwhile, in fast RAM and writing to chip RAM; and from which size
