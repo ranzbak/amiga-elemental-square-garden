@@ -1,6 +1,28 @@
 # Runs on the board
 OpenAARS, AP68080 at 113.44 MHz, 3D engine Honig, Picasso96. By Paul, with `Garden STATS`.
 
+## Garden 0.5 (526a35a), 640x360, Natty, without `STROBE`, core image i4a (AP68080 6519121), 2026-12-31
+**49.3 pictures a second**, 3878 pictures for 79.0 s, at most 50 being possible. **None took longer than 1/20 s.** Lists 4.9 ms, engine 4.2, flip and wait 11.2.
+
+| part | a second | lists, ms | engine, ms | the slowest, ms | at second |
+|---|---|---|---|---|---|
+| titles | 48.6 | 3.0 | 4.4 | 27.6 | 0.2 |
+| boxes | 49.8 | 3.9 | 3.7 | 42.2 | 7.0 |
+| towers | 50.1 | 1.4 | 3.5 | 20.8 | 23.2 |
+| bowling | 49.6 | 7.7 | 4.1 | 30.7 | 31.4 |
+| four squares | 50.0 | 1.8 | 3.4 | 34.1 | 35.8 |
+| white | 49.6 | 5.9 | 3.7 | 41.3 | 44.4 |
+| city | **44.5** | 14.4 | 4.9 | **43.1** | 47.9 |
+| grid | 49.9 | 8.4 | 4.1 | 22.6 | 54.2 |
+| donut | 49.2 | 3.9 | 5.5 | 31.0 | 64.7 |
+| tunnel | 48.4 | 5.8 | 4.6 | 31.8 | 65.1 |
+| days | 49.8 | 1.3 | 5.0 | 38.2 | 72.1 |
+| cheese | 50.1 | 0.1 | 5.7 | 20.3 | 78.4 |
+
+- Read from a photo; a digit or two may be wrong. The same speed as 0.4: the lists and the engine take what they took.
+- Played by Natty, 79.0 s of film in 78.675 s (its period of 80 is 0.5 % fast), 0.0 % of the processor (Paula 0.7, Toccata 7.1). The film running faster by that is why there are 30 pictures less.
+- The textures took 8.1 s.
+
 ## Garden 0.4 (7e773ed), 640x360, Paula, without `STROBE`, core m6a as far as known, 2026-12-30
 **49.4 pictures a second**, 3908 pictures for 79.0 s, at most 50 being possible. **None took longer than 1/20 s.** Lists 4.9 ms, engine 4.3, flip and wait 11.1.
 

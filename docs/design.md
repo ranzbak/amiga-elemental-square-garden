@@ -66,4 +66,4 @@ Paul: Natty, the audio unit of the core that is compatible with Arne, is the def
 - Channel 4 plays the whole track once, 16 bits stereo, from fast RAM. No interrupt of its own, no buffer to refill. The caches are written out once, after the sound is unpacked.
 - A period of 80 colour clocks is 44336 Hz: 0.5 % fast, a twelfth of a semitone. The picture follows, for its clock is the CIA timer of Paula's ring, from the same crystal.
 - It needs no OS, so AGA has 16 bits, too. Without the memory for that Paula plays.
-- Checked: on the PC the choices and the clock, with a build that takes the emulator for a Natty (it has none, so no sound). **Nobody has heard it yet.**
+- Checked: on the PC the choices and the clock, with a build that takes the emulator for a Natty (it has none, so no sound). On the board (i4a) it plays to the end: docs/board.md.
