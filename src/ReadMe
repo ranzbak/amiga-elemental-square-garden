@@ -9,15 +9,19 @@ squares.dat, seen.dat, aga.dat and garden.snd belong beside the program.
 
 Needs a processor with an FPU, made for the 68080 of the OpenAARS board, and one of these:
   RTG   the board's 3D engine (compatible with Maggie 3D), Picasso96 with a 640x480 mode of 16 bits,
-        and 40 MB of memory. Sound through AHI (Toccata), or Paula
-  AGA   16 MB of fast RAM. 320x180, sound from Paula. It is taken if there is no RTG as above
+        and 40 MB of memory
+  AGA   16 MB of fast RAM, 27 with Natty/Arne. 320x180. It is taken if there is no RTG as above
 
-Garden [STATS] [FROM seconds] [TIME seconds] [AGA] [PAULA] [STROBE] [HELP]
+Sound from Natty/Arne, the 16-bit audio unit, if there is one; else through AHI (Toccata), 16 bits,
+with RTG only; else from Paula, 8 bits.
+
+Garden [STATS] [FROM seconds] [TIME seconds] [AGA] [PAULA] [TOCCATA] [STROBE] [HELP]
   STATS  at the end: pictures a second for each part of the film, and where the time went
   FROM   where to begin, 0 to 78
   TIME   for how long
   AGA    AGA, also if there is a graphics card with the 3D engine
-  PAULA  sound from Paula, also if there is AHI
+  PAULA  sound from Paula, 8 bits, also if there is something better
+  TOCCATA  sound from the Toccata, through AHI, also if there is Natty/Arne; not with AGA
   STROBE the original's strobe behind the big black square (50 to 57 s): 15 flashes a second.
          Without it the background stays steady there
   HELP   shows these options and ends

@@ -45,7 +45,8 @@ Unpack the zip, then a click on the icon, or in a shell
 | `STATS` | at the end: pictures a second for each part of the film, the slowest picture and its second, and where the time went |
 | `FROM seconds`, `TIME seconds` | where to begin, and for how long |
 | `AGA` | AGA, also if there is a graphics card with the 3D engine |
-| `PAULA` | sound from Paula, also if there is AHI |
+| `PAULA` | sound from Paula, 8 bits, also if there is something better |
+| `TOCCATA` | sound from the Toccata, through AHI, also if there is a Natty; not with `AGA` |
 | `STROBE` | the original's strobe behind the big black square, 50 to 57 s: 15 flashes a second. Without it the background stays steady there |
 | `HELP` | prints the options and the keys, and ends |
 
@@ -54,8 +55,10 @@ Unpack the zip, then a click on the icon, or in a shell
 The film's title says "60 FPS version". This one shows 50 a second at most, so its 60 is crossed out for a 50.
 
 It needs an FPU (a 68080, 68040 or 68060) and one of these:
-- **RTG:** the board's 3D engine, Picasso96 with a 640x480 mode of 16 bits, and 40 MB of memory. Sound through AHI (Toccata) or Paula. The OS stays alive.
-- **AGA:** a screen of 320x256 (PAL; on NTSC the film runs at up to 60 pictures a second), 16 MB of fast RAM and 0.3 MB of chip RAM. Sound from Paula. The OS is off while the film runs. The program takes it by itself if the RTG way is not there.
+- **RTG:** the board's 3D engine, Picasso96 with a 640x480 mode of 16 bits, and 40 MB of memory. The OS stays alive.
+- **AGA:** a screen of 320x256 (PAL; on NTSC the film runs at up to 60 pictures a second), 16 MB of fast RAM (27 with Natty) and 0.3 MB of chip RAM. The OS is off while the film runs. The program takes it by itself if the RTG way is not there.
+
+Sound comes from Natty, the 16-bit audio unit of the OpenAARS core (compatible with Arne), if there is one; else through AHI (Toccata), 16 bits, with RTG only; else from Paula. [docs/design.md](docs/design.md) says how Natty is used.
 
 F1 shows or hides the pictures a second; Esc, F10, Ctrl-C or a mouse button end the film.
 
